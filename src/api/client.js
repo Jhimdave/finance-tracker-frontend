@@ -8,11 +8,13 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path, { token, method = "GET", body, signal } = {}) {
+async function send(path, { token, method = "GET", body, signal, sessionRequest = false, sessionId } = {}) {
   const headers = new Headers();
   let requestBody = body;
 
   if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (sessionRequest) headers.set("X-Session-Request", "1");
+  if (sessionId !== undefined) headers.set("X-Session-ID", String(sessionId));
 
   if (body instanceof URLSearchParams) {
     headers.set("Content-Type", "application/x-www-form-urlencoded");
@@ -26,7 +28,7 @@ async function request(path, { token, method = "GET", body, signal } = {}) {
     headers,
     body: requestBody,
     signal,
-    credentials: "same-origin",
+    credentials: sessionRequest ? "include" : "same-origin",
   });
   // DELETE endpoints may return 204 or an empty success body.
   const responseText = await response.text();
@@ -51,10 +53,79 @@ async function request(path, { token, method = "GET", body, signal } = {}) {
   return payload;
 }
 
+function isUnauthorized(error) {
+  return error instanceof ApiError && error.status === 401;
+}
+
+function expiredSession() {
+  return new ApiError("Your session has expired. Please sign in again.", 401);
+}
+
+export function createSession(payload, onExpired) {
+  if (!payload?.access_token || !Number.isInteger(payload.session_id)) {
+    throw new Error("The API returned an invalid session.");
+  }
+  return { id: payload.session_id, accessToken: payload.access_token, active: true, onExpired };
+}
+
+function refreshSession() {
+  return send("/auth/refresh", { method: "POST", sessionRequest: true });
+}
+
+let restoreRequest;
+
+export function restoreSession() {
+  if (!restoreRequest) {
+    restoreRequest = refreshSession().finally(() => { restoreRequest = undefined; });
+  }
+  return restoreRequest;
+}
+
+async function request(path, { token, ...options } = {}) {
+  if (!token || typeof token === "string") return send(path, { ...options, token });
+
+  const session = token;
+  if (!session.active) throw expiredSession();
+  const sentToken = session.accessToken;
+  try {
+    return await send(path, { ...options, token: sentToken });
+  } catch (error) {
+    if (!isUnauthorized(error) || options.signal?.aborted || !session.active) throw error;
+  }
+
+  try {
+    if (session.accessToken === sentToken) {
+      if (!session.refreshRequest) {
+        session.refreshRequest = refreshSession().then((payload) => {
+          if (!session.active || payload?.session_id !== session.id) throw expiredSession();
+          if (!payload.access_token) throw new Error("The API returned an invalid session.");
+          session.accessToken = payload.access_token;
+        }).finally(() => { session.refreshRequest = undefined; });
+      }
+      await session.refreshRequest;
+    }
+    if (!session.active) throw expiredSession();
+    options.signal?.throwIfAborted();
+    return await send(path, { ...options, token: session.accessToken });
+  } catch (error) {
+    if (isUnauthorized(error) && session.active) {
+      session.active = false;
+      session.onExpired();
+    }
+    throw error;
+  }
+}
+
+export async function signOut(session) {
+  await send("/auth/logout", { method: "POST", sessionRequest: true, sessionId: session.id });
+  session.active = false;
+}
+
 export function login(email, password) {
-  return request("/auth/login", {
+  return send("/auth/login", {
     method: "POST",
     body: new URLSearchParams({ username: email, password }),
+    sessionRequest: true,
   });
 }
 

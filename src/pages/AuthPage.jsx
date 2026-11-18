@@ -16,9 +16,8 @@ export default function AuthPage({ onAuthenticated }) {
     try {
       if (mode === "register") await register(form.fullName.trim(), form.email.trim(), form.password);
       const session = await login(form.email.trim(), form.password);
-      if (!session.access_token) throw new Error("The API did not return an access token.");
+      onAuthenticated(session);
       setForm({ fullName: "", email: "", password: "" });
-      onAuthenticated(session.access_token);
     } catch (requestError) {
       setError(requestError.message || "Sign-in failed. Please try again.");
     } finally {
@@ -101,7 +100,6 @@ export default function AuthPage({ onAuthenticated }) {
               {mode === "login" ? "Create an account" : "Sign in"}
             </button>
           </p>
-          <p className="auth-security"><LockKeyhole size={13} /> Your session stays in this browser tab.</p>
         </div>
       </section>
     </main>

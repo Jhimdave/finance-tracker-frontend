@@ -3,6 +3,7 @@ import { AlertCircle, RefreshCw, X } from "lucide-react";
 import {
   ApiError,
   createAccount,
+  createSession,
   createTransaction,
   createTransfer,
   deleteAccount,
@@ -10,6 +11,8 @@ import {
   getAccounts,
   getCurrentUser,
   getTransactions,
+  restoreSession,
+  signOut,
   updateAccount,
   updateTransaction,
 } from "./api/client.js";
@@ -26,7 +29,10 @@ import WalletPage from "./pages/WalletPage.jsx";
 import { getRecentDateKeys, isTransfer, sortTransactions } from "./utils/finance.js";
 
 export default function App() {
-  const [token, setToken] = useState(null);
+  const [session, setSession] = useState(null);
+  const [restoringSession, setRestoringSession] = useState(true);
+  const [restoreError, setRestoreError] = useState("");
+  const [signingOut, setSigningOut] = useState(false);
   const [user, setUser] = useState(null);
   const [accounts, setAccounts] = useState([]);
   const [transactions, setTransactions] = useState([]);
@@ -62,16 +68,34 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!token) return undefined;
+    if (!restoringSession) return undefined;
+    let cancelled = false;
+
+    restoreSession().then((payload) => {
+      if (!cancelled) onAuthenticated(payload);
+    }).catch((requestError) => {
+      if (!cancelled && !(requestError instanceof ApiError && requestError.status === 401)) {
+        setRestoreError(requestError.message || "Could not restore your session.");
+      }
+    }).finally(() => {
+      if (!cancelled) setRestoringSession(false);
+    });
+
+    return () => { cancelled = true; };
+  }, [restoringSession]);
+
+  useEffect(() => {
+    if (!session) return undefined;
     const controller = new AbortController();
     setLoading(true);
     setError("");
 
     Promise.all([
-      getCurrentUser(token, controller.signal),
-      getAccounts(token, controller.signal),
-      getTransactions(token, controller.signal),
+      getCurrentUser(session, controller.signal),
+      getAccounts(session, controller.signal),
+      getTransactions(session, controller.signal),
     ]).then(([profile, accountData, transactionData]) => {
+      if (controller.signal.aborted || !session.active) return;
       if (!Array.isArray(accountData) || !Array.isArray(transactionData)) {
         throw new Error("The API returned data in an unexpected format.");
       }
@@ -79,17 +103,14 @@ export default function App() {
       setAccounts(accountData);
       setTransactions(sortTransactions(transactionData.filter((transaction) => !pendingDeleteIds.current.has(transaction.id))));
     }).catch((requestError) => {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || !session.active) return;
       setError(requestError.message || "Could not load your finance data.");
-      if (requestError instanceof ApiError && requestError.status === 401) {
-        logout();
-      }
     }).finally(() => {
       if (!controller.signal.aborted) setLoading(false);
     });
 
     return () => controller.abort();
-  }, [token, retryCount]);
+  }, [session, retryCount]);
 
   const transactionCounts = useMemo(() => [...transactions, ...pendingDeletes.map((item) => item.transaction)].reduce((counts, transaction) => {
     counts[transaction.account_id] = (counts[transaction.account_id] || 0) + 1;
@@ -112,11 +133,27 @@ export default function App() {
     });
   }, [accounts, search, selectedDate, transactions]);
 
-  if (!token) return <AuthPage onAuthenticated={setToken} />;
+  if (restoringSession || signingOut) {
+    return <div className="loading-state" role="status"><span className="loading-spinner" />{signingOut ? "Signing out…" : "Restoring your session…"}</div>;
+  }
+  if (restoreError) {
+    return (
+      <div className="error-banner" role="alert">
+        <AlertCircle size={18} />
+        <span>{restoreError}</span>
+        <button className="text-link" onClick={() => { setRestoreError(""); setRestoringSession(true); }} type="button"><RefreshCw size={14} /> Retry</button>
+      </div>
+    );
+  }
+  if (!session) return <AuthPage onAuthenticated={onAuthenticated} />;
 
-  function logout() {
+  function onAuthenticated(payload) {
+    setSession(createSession(payload, clearSession));
+  }
+
+  function clearSession() {
     sessionVersion.current += 1;
-    setToken(null);
+    setSession(null);
     setUser(null);
     setAccounts([]);
     setTransactions([]);
@@ -132,6 +169,20 @@ export default function App() {
     setPendingDeletes([]);
     setActivePage("dashboard");
     setDialog(null);
+    setError("");
+    setNotice("");
+  }
+
+  async function logout() {
+    setSigningOut(true);
+    try {
+      await signOut(session);
+      clearSession();
+    } catch {
+      setError("Could not sign out. Try signing out again.");
+    } finally {
+      setSigningOut(false);
+    }
   }
 
   function openTransactionDialog(transaction = null, initialIsIncome = false, initialIsTransfer = false, initialDate) {
@@ -144,6 +195,7 @@ export default function App() {
   }
 
   function notifySaved(message) {
+    if (!session.active) return;
     setDialog(null);
     setNotice(message);
     setRetryCount((count) => count + 1);
@@ -151,21 +203,21 @@ export default function App() {
 
   async function saveTransaction(payload, transactionId) {
     if (transactionId) {
-      await updateTransaction(token, transactionId, payload);
+      await updateTransaction(session, transactionId, payload);
       notifySaved("Transaction updated.");
     } else {
-      await createTransaction(token, payload);
+      await createTransaction(session, payload);
       notifySaved("Transaction added.");
     }
   }
 
   async function saveTransfer(payload) {
-    await createTransfer(token, payload);
+    await createTransfer(session, payload);
     notifySaved("Transfer completed.");
   }
 
   function queueTransactionDelete(transaction) {
-    if (!token || isTransfer(transaction) || pendingDeleteIds.current.has(transaction.id)) return;
+    if (!session.active || isTransfer(transaction) || pendingDeleteIds.current.has(transaction.id)) return;
     const requestVersion = sessionVersion.current;
 
     pendingDeleteIds.current.add(transaction.id);
@@ -182,7 +234,7 @@ export default function App() {
       deleteQueue.current = deleteQueue.current.catch(() => {}).then(async () => {
         if (requestVersion !== sessionVersion.current) return;
         try {
-          await deleteTransaction(token, transaction.id);
+          await deleteTransaction(session, transaction.id);
           if (requestVersion !== sessionVersion.current) return;
           pendingDeleteIds.current.delete(transaction.id);
           pendingDeleteSnapshots.current.delete(transaction.id);
@@ -196,7 +248,6 @@ export default function App() {
           setPendingDeletes((current) => current.filter((item) => item.transaction.id !== transaction.id));
           setTransactions((current) => sortTransactions(current.some((item) => item.id === transaction.id) ? current : [...current, transaction]));
           setError(deleteError.message || "Could not delete this transaction.");
-          if (deleteError instanceof ApiError && deleteError.status === 401) logout();
         }
       });
     }, 5000);
@@ -219,10 +270,10 @@ export default function App() {
 
   async function saveAccount(payload, accountId) {
     if (accountId) {
-      await updateAccount(token, accountId, payload);
+      await updateAccount(session, accountId, payload);
       notifySaved("Account updated.");
     } else {
-      await createAccount(token, payload);
+      await createAccount(session, payload);
       notifySaved("Account created.");
     }
   }
@@ -230,7 +281,7 @@ export default function App() {
   async function removeAccount(account) {
     if (transactionCounts[account.id] > 0) throw new Error("Remove the account's transactions before deleting it.");
     const requestVersion = sessionVersion.current;
-    await deleteAccount(token, account.id);
+    await deleteAccount(session, account.id);
     if (requestVersion !== sessionVersion.current) return;
     setAccounts((current) => current.filter((item) => item.id !== account.id));
     notifySaved("Account deleted.");
