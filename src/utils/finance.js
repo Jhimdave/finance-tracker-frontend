@@ -98,6 +98,14 @@ export function isTransfer(transaction) {
   return transaction.category?.trim().toLowerCase() === "transfer";
 }
 
+export function isBorrowedFunds(transaction) {
+  return transaction.category?.trim().toLowerCase() === "borrowed funds" && Boolean(transaction.is_income);
+}
+
+export function isOrdinaryIncome(transaction) {
+  return Boolean(transaction.is_income) && !isTransfer(transaction) && !isBorrowedFunds(transaction);
+}
+
 export function getCurrentMonthTransactions(transactions) {
   const currentMonth = getManilaDateKey().slice(0, 7);
   return transactions.filter((transaction) => getManilaDateKey(transaction.date).startsWith(currentMonth));
@@ -229,7 +237,9 @@ export function groupActivityByCategory(transactions, accounts) {
   for (const transaction of transactions) {
     const amount = Number(transaction.amount);
     if (!Number.isFinite(amount)) continue;
-    const type = isTransfer(transaction) ? (transaction.is_income ? "transfer-in" : "transfer-out") : transaction.is_income ? "income" : "expense";
+    const type = isTransfer(transaction)
+      ? (transaction.is_income ? "transfer-in" : "transfer-out")
+      : isBorrowedFunds(transaction) ? "borrowed" : transaction.is_income ? "income" : "expense";
     const currency = currencies.get(transaction.account_id) || "PHP";
     const category = transaction.category?.trim() || "Uncategorized";
     const key = JSON.stringify([currency, type, category]);

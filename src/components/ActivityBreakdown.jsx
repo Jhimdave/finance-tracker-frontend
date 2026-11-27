@@ -3,8 +3,8 @@ import { ReceiptText } from "lucide-react";
 import { formatMoney, groupActivityByCategory } from "../utils/finance.js";
 import { getCategoryIcon } from "../utils/categoryIcons.js";
 
-const labels = { expense: "Expense", income: "Income", "transfer-in": "Transfer in", "transfer-out": "Transfer out" };
-const filters = [["all", "All"], ["expense", "Expenses"], ["income", "Income"], ["transfer", "Transfers"]];
+const labels = { expense: "Expense", income: "Income", borrowed: "Borrowed funds", "transfer-in": "Transfer in", "transfer-out": "Transfer out" };
+const filters = [["all", "All"], ["expense", "Expenses"], ["income", "Income"], ["borrowed", "Borrowed"], ["transfer", "Transfers"]];
 
 export default function ActivityBreakdown({ transactions, accounts }) {
   const [filter, setFilter] = useState("all");
@@ -33,8 +33,8 @@ export default function ActivityBreakdown({ transactions, accounts }) {
             );
           })}
         </div>
-      ) : <div className="empty-state compact-empty"><ReceiptText size={22} /><strong>No {filter === "all" ? "activity" : filter === "expense" ? "expenses" : filter} in this period</strong></div>}
-      <p className="breakdown-note">Transfers show money in and out separately and stay outside income and expense totals.</p>
+      ) : <div className="empty-state compact-empty"><ReceiptText size={22} /><strong>No {filter === "all" ? "activity" : filter === "expense" ? "expenses" : filter === "borrowed" ? "borrowed funds" : filter} in this period</strong></div>}
+      <p className="breakdown-note">Transfers and borrowed funds are shown separately from ordinary income and expenses.</p>
     </>
   );
 }

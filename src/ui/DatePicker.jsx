@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, X } from "lucide-react";
-import { formatDate, getCalendarCells, getManilaDateKey, toDateKey } from "../utils/finance.js";
+import { formatDate, getCalendarCells, getManilaDateKey, isBorrowedFunds, toDateKey } from "../utils/finance.js";
 
 const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const dateKey = (date) => toDateKey(date.getFullYear(), date.getMonth(), date.getDate());
@@ -20,7 +20,7 @@ export default function DatePicker({ label = "Date", value, onChange, transactio
   transactions.forEach((item) => {
     const key = getManilaDateKey(item.date);
     const flags = activity.get(key) || new Set();
-    flags.add(item.category?.trim().toLowerCase() === "transfer" ? "transfer" : item.is_income ? "income" : "expense");
+    flags.add(item.category?.trim().toLowerCase() === "transfer" ? "transfer" : isBorrowedFunds(item) ? "borrowed" : item.is_income ? "income" : "expense");
     activity.set(key, flags);
   });
 
@@ -84,7 +84,7 @@ export default function DatePicker({ label = "Date", value, onChange, transactio
             return <button aria-current={date === today ? "date" : undefined} aria-label={`${formatDate(date)}${flags ? `, ${[...flags].join(" and ")} recorded` : ""}`} aria-pressed={date === selected} className="date-picker-day" data-date={date} key={date} onClick={() => choose(date)} onKeyDown={(event) => moveDay(event, date)} type="button"><span>{day}</span><span aria-hidden="true" className="date-activity-dots">{flags && [...flags].map((type) => <i className={`date-dot-${type}`} key={type} />)}</span></button>;
           })}
         </div>
-        {transactions.length > 0 && <div className="date-picker-legend"><span><i className="date-dot-expense" /> Expense</span><span><i className="date-dot-income" /> Income</span><span><i className="date-dot-transfer" /> Transfer</span></div>}
+        {transactions.length > 0 && <div className="date-picker-legend"><span><i className="date-dot-expense" /> Expense</span><span><i className="date-dot-income" /> Income</span><span><i className="date-dot-transfer" /> Transfer</span>{[...activity.values()].some((flags) => flags.has("borrowed")) && <span><i className="date-dot-borrowed" /> Borrowed</span>}</div>}
         <footer className="date-picker-footer"><span>Select a day to continue</span><button onClick={() => choose(today)} type="button">Go to today</button></footer>
       </dialog>
     </div>

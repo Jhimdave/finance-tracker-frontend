@@ -1,8 +1,9 @@
 import { cents } from "./ledgerCache.js";
+import { isBorrowedFunds } from "./finance.js";
 
-export function ledgerTotals(rows, accounts, payments, matches = () => true) {
+export function ledgerTotals(rows, accounts, payments, debts = [], matches = () => true) {
   const accountsById = new Map(accounts.map((account) => [account.id, account]));
-  const splits = new Map(payments.map((payment) => [payment.transaction_id, payment]));
+  const debtsById = new Map(debts.map((debt) => [debt.id, debt]));
   const totals = new Map();
   for (const transaction of rows) {
     const account = accountsById.get(transaction.account_id);
@@ -11,16 +12,23 @@ export function ledgerTotals(rows, accounts, payments, matches = () => true) {
       income: 0n, expenses: 0n, spending: 0n, principal: 0n, interest: 0n, fees: 0n,
     };
     const amount = cents(transaction.amount);
-    const split = splits.get(transaction.id);
-    if (transaction.is_income) total.income += amount;
+    if (transaction.is_income && !isBorrowedFunds(transaction)) total.income += amount;
     else {
       total.expenses += amount;
-      total.spending += amount - cents(split?.principal_paid);
+      total.spending += amount;
     }
-    total.principal += cents(split?.principal_paid);
-    total.interest += cents(split?.interest_paid);
-    total.fees += cents(split?.fees_paid);
     totals.set(account.currency, total);
+  }
+  for (const payment of payments) {
+    const debt = debtsById.get(payment.debt_id);
+    if (!debt || !matches({ date: payment.paid_on }, { currency: debt.currency })) continue;
+    const total = totals.get(debt.currency) ?? {
+      income: 0n, expenses: 0n, spending: 0n, principal: 0n, interest: 0n, fees: 0n,
+    };
+    total.principal += cents(payment.principal_paid);
+    total.interest += cents(payment.interest_paid);
+    total.fees += cents(payment.fees_paid);
+    totals.set(debt.currency, total);
   }
   return totals;
 }

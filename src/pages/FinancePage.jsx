@@ -50,7 +50,7 @@ async function loadPlanCollection(session, path, signal) {
   }
 }
 
-export default function FinancePage({ accounts, cacheLedgerChange, runMutation, session, transactions, visible, planTarget, onPlanChange, activityRequested, onActivityData, onPlanNavigate, onHistory }) {
+export default function FinancePage({ accounts, cacheLedgerChange, runMutation, session, transactions, visible, planTarget, planVersion, onPlanChange, activityRequested, onActivityData, onPlanNavigate, onHistory }) {
   const [started, setStarted] = useState(false);
   const [retry, setRetry] = useState(0);
   const [data, setData] = useState(null);
@@ -88,7 +88,7 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
       if (!controller.signal.aborted) setError(requestError.message);
     });
     return () => controller.abort();
-  }, [session, started, retry]);
+  }, [session, started, retry, planVersion]);
 
   useEffect(() => {
     if (!paymentLoadIds.length) return undefined;
@@ -199,6 +199,7 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
 
   function debtForm(debt) {
     const terms = [
+      ...(debt ? [] : [fundingAccount("Account receiving borrowed funds", debt?.currency)]),
       text("creditor_name", "Creditor", { value: debt?.creditor_name, maxLength: 160 }),
       text("annual_interest_rate", "Annual interest rate (%)", { type: "number", min: 0, max: "999.999999", step: "0.000001", value: debt?.annual_interest_rate ?? "0" }),
       choice("interest_method", "Interest method", ["simple", "compound", "fixed"], debt?.interest_method ?? "simple"),
@@ -208,14 +209,23 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
       money("minimum_payment", "Minimum payment", debt?.minimum_payment ?? "0"),
     ];
     const fields = [...terms, money("original_principal", "Original principal", debt?.original_principal),
-      ...(debt ? [] : [currencyField(), money("remaining_principal", "Current principal (optional)", "", false)])];
+      ...(debt ? [] : [money("remaining_principal", "Current principal (optional)", "", false)])];
     openForm(debt ? "Edit debt" : "Add a debt", fields, (values) => {
-      const body = { ...values, next_due_date: values.next_due_date || null, maturity_date: values.maturity_date || null };
+      const body = { ...values, account_id: Number(values.account_id),
+        next_due_date: values.next_due_date || null, maturity_date: values.maturity_date || null };
       if (!debt) {
-        body.currency = values.currency.toUpperCase();
+        body.currency = accounts.find(({ id }) => id === body.account_id)?.currency;
         body.remaining_principal = values.remaining_principal || null;
       }
-      return write(debt ? `/debts/${debt.id}` : paths.debts, body, (saved) => update("debts", saved), debt ? "PATCH" : "POST");
+      return write(debt ? `/debts/${debt.id}` : paths.debts, body, (saved) => {
+        if (debt) {
+          update("debts", saved);
+          return;
+        }
+        const { borrowing_transaction: borrowingTransaction, ...savedDebt } = saved;
+        update("debts", savedDebt);
+        if (borrowingTransaction) cacheLedgerChange(null, borrowingTransaction);
+      }, debt ? "PATCH" : "POST");
     }, { field: "original_principal", label: "Original principal", currency: debt?.currency ?? defaultCurrency });
   }
 
@@ -248,29 +258,24 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
   function debtPaymentForm(debt, payment) {
     const path = `/debts/${debt.id}/payments`;
     openForm(payment ? "Edit debt payment" : "Record a debt payment", [
-      fundingAccount("Funding account", debt.currency, payment?.account_id),
       dateTimeField("paid_on", "Payment date and time (Manila)", payment?.paid_on ?? manilaDateTimeInput(new Date()), true), ...splitFields(payment),
     ], (values, key) => {
-      const body = { ...values, account_id: Number(values.account_id), paid_on: manilaDateTimeToIso(values.paid_on) };
+      const body = { ...values, paid_on: manilaDateTimeToIso(values.paid_on) };
       if (!payment) return write(path, body, (saved) => {
         cacheDebtPayment(debt, saved);
-        cachePaymentTransaction(saved.transaction_id, saved.account_id, saved.total, saved.paid_on, "Debt Payment", debt.creditor_name);
       }, "POST", key);
       return write(`${path}/${payment.id}`, { ...body, expected_revision: payment.revision ?? 0 }, (saved) => {
         update("debts", saved.debt);
         update("payments", saved.payment);
         setRevisions((current) => ({ ...current, [payment.id]: undefined }));
         setOpenRevision(null);
-        cacheLedgerChange({
-          id: payment.transaction_id, account_id: payment.account_id, amount: payment.total, is_income: false,
-        }, { ...saved.transaction, managed: true });
         if (saved.occurrence) {
           update("occurrences", saved.occurrence);
           setHistory((current) => {
             const entry = current[saved.occurrence.id];
             if (!entry) return current;
             return { ...current, [saved.occurrence.id]: { ...entry,
-              rows: entry.rows.map((row) => row.transaction_id === payment.transaction_id
+              rows: entry.rows.map((row) => row.debt_payment_id === payment.id
                 ? { ...row, amount: saved.payment.total } : row),
             } };
           });
@@ -307,15 +312,16 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
     const debt = data.debts.find(({ id }) => id === rule.debt_id);
     const remaining = decimal(cents(occurrence.amount) - cents(occurrence.paid_amount));
     openForm("Record a scheduled payment", [
-      fundingAccount("Funding account", occurrence.currency),
+      ...(debt ? [] : [fundingAccount("Funding account", occurrence.currency)]),
       dateTimeField("paid_on", "Payment date and time (Manila)", manilaDateTimeInput(new Date()), true),
       ...(debt ? splitFields() : [money("amount", "Payment amount", remaining)]),
     ], ({ account_id, paid_on: enteredPaidOn, amount: requested, ...split }, key) => {
-      const accountId = Number(account_id);
       const paidOn = manilaDateTimeToIso(enteredPaidOn);
       const total = debt ? decimal(cents(split.principal_paid) + cents(split.interest_paid) + cents(split.fees_paid)) : requested;
-      const base = { account_id: accountId, paid_on: paidOn, amount: total };
-      const body = debt ? { ...base, debt_split: { account_id: accountId, paid_on: paidOn, ...split } } : base;
+      const accountId = debt ? undefined : Number(account_id);
+      const base = debt ? { paid_on: paidOn, amount: total }
+        : { account_id: accountId, paid_on: paidOn, amount: total };
+      const body = debt ? { ...base, debt_split: { paid_on: paidOn, ...split } } : base;
       return write(`/payment-occurrences/${occurrence.id}/payments`, body, (saved) => {
         const paid = cents(occurrence.paid_amount) + cents(saved.amount);
         update("occurrences", { ...occurrence, paid_amount: decimal(paid), status: paid >= cents(occurrence.amount) ? "paid" : "partially_paid" });
@@ -324,9 +330,8 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
           [occurrence.id]: { ...current[occurrence.id], rows: upsert(current[occurrence.id]?.rows || [], saved) },
         }));
         if (debt) cacheDebtPayment(debt, { ...body.debt_split, id: saved.debt_payment_id, debt_id: debt.id,
-          transaction_id: saved.transaction_id, created_at: saved.created_at, total: saved.amount });
-        cachePaymentTransaction(saved.transaction_id, accountId, saved.amount, paidOn,
-          debt ? "Debt Payment" : rule.category, debt?.creditor_name ?? rule.name);
+          created_at: saved.created_at, total: saved.amount });
+        else cachePaymentTransaction(saved.transaction_id, accountId, saved.amount, paidOn, rule.category, rule.name);
       }, "POST", key);
     }, debt
       ? { label: "Total payment", currency: occurrence.currency, sum: ["principal_paid", "interest_paid", "fees_paid"] }
@@ -379,7 +384,7 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
     });
   }
 
-  const monthTotals = ledgerTotals(transactions, accounts, data.payments, (row) => {
+  const monthTotals = ledgerTotals(transactions, accounts, data.payments, data.debts, (row) => {
     const dateKey = getManilaDateKey(row.date);
     return dateKey >= monthStart && dateKey <= today;
   });
@@ -410,7 +415,7 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
   const historyFailed = Object.values(paymentState).some((status) => status.error);
   const badge = (status) => <span className={`plan-status is-${status}`}>{humanize(status)}</span>;
   const recordPayment = (debt) => debt.status !== "archived" && (
-    <button className="plan-primary plan-payment-action" type="button" disabled={!accountOptions(debt.currency).length}
+    <button className="plan-primary plan-payment-action" type="button"
       onClick={() => debtPaymentForm(debt)}><Wallet size={15} aria-hidden="true" /> Record payment</button>
   );
   const editDebt = (debt) => (
@@ -461,7 +466,9 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
         {data.debts.length > 0 && <div className="plan-debt-table">
           <table><thead><tr><th>Creditor</th><th>Original</th><th>Remaining</th><th>Interest</th><th>Next due</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>{data.debts.map((debt) => <tr key={debt.id}>
-              <th scope="row">{debt.creditor_name}</th>
+              <th scope="row">{debt.creditor_name}<small className="muted-cell">
+                {accounts.find(({ id }) => id === debt.account_id)?.account_name ?? "Account"}
+              </small></th>
               <td>{formatMoney(debt.original_principal, debt.currency)}</td>
               <td>{formatMoney(debt.remaining_principal, debt.currency)}</td>
               <td>{Number(debt.annual_interest_rate)}%</td>
@@ -489,6 +496,7 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
             <span>Remaining principal</span><strong>{formatMoney(debt.remaining_principal, debt.currency)}</strong>
           </div>
           <Details rows={[
+            ["Associated account", accounts.find(({ id }) => id === debt.account_id)?.account_name ?? "Account"],
             ["Original principal", formatMoney(debt.original_principal, debt.currency)],
             ["Minimum payment", formatMoney(debt.minimum_payment, debt.currency)],
             ["Annual interest", `${Number(debt.annual_interest_rate)}%`],
@@ -519,8 +527,7 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
                 const total = (record) => ["principal_paid", "interest_paid", "fees_paid"]
                   .reduce((sum, field) => sum + cents(record[field]), 0n);
                 const part = (record) => {
-                  const account = accounts.find(({ id }) => id === record.account_id)?.account_name ?? "Account";
-                  return `${amount(total(record), debt.currency)} · ${account} · ${formatDateTime(record.paid_on)} · ${amount(cents(record.principal_paid), debt.currency)} principal, ${amount(cents(record.interest_paid), debt.currency)} interest, ${amount(cents(record.fees_paid), debt.currency)} fees`;
+                  return `${amount(total(record), debt.currency)} · ${formatDateTime(record.paid_on)} · ${amount(cents(record.principal_paid), debt.currency)} principal, ${amount(cents(record.interest_paid), debt.currency)} interest, ${amount(cents(record.fees_paid), debt.currency)} fees`;
                 };
                 return <li key={entry.id}><strong>{new Date(entry.created_at).toLocaleString()}</strong>
                   <span>Previous: {part(entry.previous)}</span><span>Corrected: {part(entry.corrected)}</span></li>;
@@ -580,7 +587,8 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
           return <Card compact key={row.id} id={`schedule-${row.id}`} title={row.name} subtitle={`${formatDate(row.due_on)} ? ${humanize(row.status)}${open && row.status !== "overdue" && row.due_on < today ? " ? Overdue" : ""}`}>
             <Details rows={[["Scheduled", formatMoney(row.amount, row.currency)], ["Paid", formatMoney(row.paid_amount, row.currency)]]} />
             <div className="finance-actions">
-              {open && rule && <button type="button" disabled={!accountOptions(row.currency).length} onClick={() => occurrencePaymentForm(row, rule)}>Record payment</button>}
+              {open && rule && <button type="button" disabled={!rule.debt_id && !accountOptions(row.currency).length}
+                onClick={() => occurrencePaymentForm(row, rule)}>Record payment</button>}
               {open && cents(row.paid_amount) === 0n && ["skipped", "cancelled"].map((disposition) => (
                 <button type="button" key={disposition} disabled={busy} onClick={() => action(() => write(
                   `/payment-occurrences/${row.id}`, { disposition }, (saved) => update("occurrences", saved), "PATCH",
@@ -589,7 +597,8 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
               <button type="button" disabled={busy} onClick={() => toggleHistory(row.id)}>History</button>
             </div>
             {opened === row.id && (history[row.id]?.rows?.length ? history[row.id].rows.map((payment) => (
-              <p key={payment.id}>{formatMoney(payment.amount, row.currency)} ? Entry #{payment.transaction_id}</p>
+              <p key={payment.id}>{formatMoney(payment.amount, row.currency)} ? {payment.transaction_id
+                ? `Entry #${payment.transaction_id}` : `Debt payment #${payment.debt_payment_id}`}</p>
             )) : <p>{busy ? "Loading history?" : "No payments yet."}</p>)}
           </Card>;
         })}</div>

@@ -18,17 +18,19 @@ test("cache applies exact cents for creates, edits, moves, deletes and transfers
   assert.equal(cents("1.2E-1"), 12n);
 });
 
-test("plan spending excludes transfers and debt principal", () => {
+test("plan totals keep debt payments separate from account expenses", () => {
   const totals = ledgerTotals([
     { id: 1, account_id: 1, is_income: true, category: "Transfer", amount: "150.00" },
-    { id: 2, account_id: 1, is_income: false, category: "Debt Payment", amount: "10.50" },
-    { id: 3, account_id: 1, is_income: false, category: "Food", amount: "1.01" },
+    { id: 3, account_id: 1, is_income: false, category: "Food", amount: "1.01", date: "2027-01-31T12:00:00Z" },
   ], [{ id: 1, currency: "PHP" }], [
-    { transaction_id: 2, principal_paid: "5.50", interest_paid: "4.75", fees_paid: "0.25" },
-  ]).get("PHP");
+    { debt_id: 9, paid_on: "2027-01-31T12:00:00Z", principal_paid: "5.50", interest_paid: "4.75", fees_paid: "0.25" },
+  ], [{ id: 9, currency: "PHP" }], (row) => row.date.startsWith("2027-01-31")).get("PHP");
   assert.equal(totals.income, 0n);
-  assert.equal(totals.expenses, 1151n);
-  assert.equal(totals.spending, 601n);
+  assert.equal(totals.expenses, 101n);
+  assert.equal(totals.spending, 101n);
+  assert.equal(totals.principal, 550n);
+  assert.equal(totals.interest, 475n);
+  assert.equal(totals.fees, 25n);
 });
 
 test("payment retry preserves idempotency key and receipt upload leaves multipart encoding to fetch", async (context) => {

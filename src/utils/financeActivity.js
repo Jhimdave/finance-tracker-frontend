@@ -1,12 +1,11 @@
 import { cents, decimal } from "./ledgerCache.js";
-import { formatMoney, getManilaDateKey } from "./finance.js";
+import { formatMoney, getManilaDateKey, isBorrowedFunds } from "./finance.js";
 
 export function buildFinanceActivity({ accounts, transactions, planData, reminders = [], onPlan, onHistory }) {
   const currencies = new Map(accounts.map(({ id, currency }) => [id, currency]));
   const debts = new Map((planData?.debts ?? []).map((debt) => [debt.id, debt]));
   const occurrences = new Map((planData?.occurrences ?? []).map((entry) => [entry.id, entry]));
   const payments = planData?.payments ?? [];
-  const managed = new Set(payments.map(({ transaction_id }) => transaction_id));
   const completedBy = new Map();
   for (const payment of payments) {
     if (cents(payment.principal_paid) <= 0n) continue;
@@ -44,10 +43,11 @@ export function buildFinanceActivity({ accounts, transactions, planData, reminde
         }] : []),
       ];
     }),
-    ...transactions.filter((entry) => !managed.has(entry.id)).map((entry) => ({
+    ...transactions.map((entry) => ({
       key: `transaction-${entry.id}`, date: entry.date, rank: entry.id, label: entry.description || entry.category,
-      status: entry.category, value: formatMoney(entry.amount, currencies.get(entry.account_id)),
-      tone: entry.category?.trim().toLowerCase() === "transfer" ? undefined : entry.is_income ? "income" : "expense",
+      status: isBorrowedFunds(entry) ? "Borrowed funds" : entry.category,
+      value: formatMoney(entry.amount, currencies.get(entry.account_id)),
+      tone: isBorrowedFunds(entry) ? "borrowed" : entry.category?.trim().toLowerCase() === "transfer" ? undefined : entry.is_income ? "income" : "expense",
       go: () => onHistory(getManilaDateKey(entry.date)),
     })),
   ].sort((a, b) => String(b.sort || b.date || "").localeCompare(String(a.sort || a.date || "")) || (b.rank ?? 0) - (a.rank ?? 0));

@@ -2,10 +2,11 @@ import { useRef } from "react";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import AccountList from "../components/AccountList.jsx";
 import TransactionList from "../components/TransactionList.jsx";
-import { isTransfer } from "../utils/finance.js";
+import { isBorrowedFunds, isOrdinaryIncome } from "../utils/finance.js";
 
 export default function WalletPage({ accounts, transactions, transactionCounts, hiddenBalances, onToggleBalance, onCreateAccount, onEditAccount, onDeleteAccount, onEditTransaction, onDeleteTransaction }) {
-  const income = transactions.filter((item) => item.is_income && !isTransfer(item));
+  const income = transactions.filter(isOrdinaryIncome);
+  const borrowedFunds = transactions.filter(isBorrowedFunds);
   const accountTrack = useRef(null);
   function scrollAccounts(direction) {
     const track = accountTrack.current;
@@ -26,6 +27,10 @@ export default function WalletPage({ accounts, transactions, transactionCounts, 
       <section className="panel">
         <div className="panel-heading"><div><h2>Recent income</h2><p>Your latest income across all accounts</p></div></div>
         <TransactionList accounts={accounts} transactions={income} limit={10} groupByDay onEdit={onEditTransaction} onDelete={onDeleteTransaction} emptyMessage="No income recorded yet" />
+      </section>
+      <section className="panel">
+        <div className="panel-heading"><div><h2>Recent borrowed funds</h2><p>Amount edits change account balance, not debt principal</p></div></div>
+        <TransactionList accounts={accounts} transactions={borrowedFunds} limit={10} groupByDay onEdit={onEditTransaction} onDelete={onDeleteTransaction} emptyMessage="No borrowed funds recorded yet" />
       </section>
     </main>
   );

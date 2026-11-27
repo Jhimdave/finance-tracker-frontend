@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { Pencil, ReceiptText, Trash2 } from "lucide-react";
-import { formatDate, formatDateTime, formatMoney, formatTime, getManilaDateKey, getTransactionDayLabel, isTransfer } from "../utils/finance.js";
+import { formatDate, formatDateTime, formatMoney, formatTime, getManilaDateKey, getTransactionDayLabel, isBorrowedFunds, isTransfer } from "../utils/finance.js";
 import { getCategoryIcon } from "../utils/categoryIcons.js";
 
 function TransactionRows({ transactions, accounts, limit, onEdit, onDelete }) {
@@ -15,7 +15,11 @@ function TransactionRows({ transactions, accounts, limit, onEdit, onDelete }) {
         <tbody>
           {shown.map((transaction) => {
             const transfer = isTransfer(transaction);
+            const borrowed = isBorrowedFunds(transaction);
             const income = Boolean(transaction.is_income) && !transfer;
+            const managed = Boolean(transaction.managed);
+            const editable = !transfer && !managed;
+            const deletable = !transfer && !managed;
             const account = accounts.find((item) => item.id === transaction.account_id);
             const title = transaction.description?.trim() || transaction.category || "Transaction";
             const CategoryIcon = getCategoryIcon(transaction.category);
@@ -23,16 +27,16 @@ function TransactionRows({ transactions, accounts, limit, onEdit, onDelete }) {
               <tr key={transaction.id}>
                 <td>
                   <div className="transaction-title-cell">
-                    <span className={`transaction-type-icon ${transfer ? "transfer" : income ? "income" : "expense"}`}><CategoryIcon size={16} /></span>
+                    <span className={`transaction-type-icon ${transfer ? "transfer" : borrowed ? "borrowed" : income ? "income" : "expense"}`}><CategoryIcon size={16} /></span>
                     <span className="transaction-title-text"><strong>{title}</strong><span>{transaction.category || "Uncategorized"}</span></span>
                   </div>
                 </td>
                 <td className="muted-cell">{accountNames.get(transaction.account_id) || "Account"}</td>
                 <td className="muted-cell"><time dateTime={transaction.date}>{formatDateTime(transaction.date)}</time></td>
-                <td className={`transaction-amount ${transfer ? "transfer" : income ? "positive" : ""}`}>{transfer ? formatMoney(transaction.amount, account?.currency) : `${income ? "+" : "−"}${formatMoney(transaction.amount, account?.currency)}`}</td>
+                <td className={`transaction-amount ${transfer ? "transfer" : borrowed ? "borrowed" : income ? "positive" : ""}`}>{transfer ? formatMoney(transaction.amount, account?.currency) : `${income ? "+" : "−"}${formatMoney(transaction.amount, account?.currency)}`}</td>
                 {showActions && <td className="row-actions">
-                  {!transfer && !transaction.managed && onEdit && <button aria-label={`Edit ${title}`} className="icon-button row-action" onClick={() => onEdit(transaction)} title="Edit transaction" type="button"><Pencil size={15} /></button>}
-                  {!transfer && !transaction.managed && onDelete && <button aria-label={`Delete ${title}`} className="icon-button row-action delete-action" onClick={() => onDelete(transaction)} title="Delete transaction" type="button"><Trash2 size={15} /></button>}
+                  {editable && onEdit && <button aria-label={`Edit ${title}`} className="icon-button row-action" onClick={() => onEdit(transaction)} title="Edit transaction" type="button"><Pencil size={15} /></button>}
+                  {deletable && onDelete && <button aria-label={`Delete ${title}`} className="icon-button row-action delete-action" onClick={() => onDelete(transaction)} title="Delete transaction" type="button"><Trash2 size={15} /></button>}
                 </td>}
               </tr>
             );
@@ -47,7 +51,11 @@ function TransactionRows({ transactions, accounts, limit, onEdit, onDelete }) {
 function HistoryTransaction({ transaction, account, onEdit, onDelete }) {
   const touchStart = useRef(null);
   const transfer = isTransfer(transaction);
+  const borrowed = isBorrowedFunds(transaction);
   const income = Boolean(transaction.is_income) && !transfer;
+  const managed = Boolean(transaction.managed);
+  const editable = !transfer && !managed;
+  const deletable = !transfer && !managed;
   const title = transaction.description?.trim() || transaction.category || "Transaction";
   const CategoryIcon = getCategoryIcon(transaction.category);
 
@@ -67,16 +75,16 @@ function HistoryTransaction({ transaction, account, onEdit, onDelete }) {
 
   return (
     <article className="history-transaction-row" onTouchCancel={() => { touchStart.current = null; }} onTouchEnd={handleTouchEnd} onTouchStart={handleTouchStart}>
-      <span className={`transaction-type-icon ${transfer ? "transfer" : income ? "income" : "expense"}`}><CategoryIcon size={16} /></span>
+      <span className={`transaction-type-icon ${transfer ? "transfer" : borrowed ? "borrowed" : income ? "income" : "expense"}`}><CategoryIcon size={16} /></span>
       <div className="history-transaction-main">
         <strong>{title}</strong>
-        <span>{transfer ? "Transfer" : income ? "Income" : "Expense"} · {transaction.category || "Uncategorized"} · {account?.account_name || "Account"} · {formatTime(transaction.date)}</span>
+        <span>{transfer ? "Transfer" : borrowed ? "Borrowed funds" : income ? "Income" : "Expense"} · {transaction.category || "Uncategorized"} · {account?.account_name || "Account"} · {formatTime(transaction.date)}</span>
       </div>
       <div className="history-transaction-end">
-        <strong className={`transaction-amount ${transfer ? "transfer" : income ? "positive" : ""}`}>{transfer ? formatMoney(transaction.amount, account?.currency) : `${income ? "+" : "−"}${formatMoney(transaction.amount, account?.currency)}`}</strong>
+        <strong className={`transaction-amount ${transfer ? "transfer" : borrowed ? "borrowed" : income ? "positive" : ""}`}>{transfer ? formatMoney(transaction.amount, account?.currency) : `${income ? "+" : "−"}${formatMoney(transaction.amount, account?.currency)}`}</strong>
         {(onEdit || onDelete) && <div className="history-row-actions">
-          {!transfer && !transaction.managed && onEdit && <button aria-label={`Edit ${title}`} className="icon-button row-action" onClick={() => onEdit(transaction)} title="Edit transaction" type="button"><Pencil size={15} /></button>}
-          {!transfer && !transaction.managed && onDelete && <button aria-label={`Delete ${title}`} className="icon-button row-action delete-action" onClick={() => onDelete(transaction)} title="Delete transaction" type="button"><Trash2 size={15} /></button>}
+          {editable && onEdit && <button aria-label={`Edit ${title}`} className="icon-button row-action" onClick={() => onEdit(transaction)} title="Edit transaction" type="button"><Pencil size={15} /></button>}
+          {deletable && onDelete && <button aria-label={`Delete ${title}`} className="icon-button row-action delete-action" onClick={() => onDelete(transaction)} title="Delete transaction" type="button"><Trash2 size={15} /></button>}
         </div>}
       </div>
     </article>

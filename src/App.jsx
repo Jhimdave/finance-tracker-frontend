@@ -30,7 +30,7 @@ import Sidebar from "./components/Sidebar.jsx";
 import TopBar from "./components/TopBar.jsx";
 import TransactionDialog from "./components/TransactionDialog.jsx";
 import WalletPage from "./pages/WalletPage.jsx";
-import { getManilaDateKey, getRecentDateKeys, isTransfer, sortTransactions } from "./utils/finance.js";
+import { getManilaDateKey, getRecentDateKeys, isBorrowedFunds, isTransfer, sortTransactions } from "./utils/finance.js";
 
 export default function App() {
   const [session, setSession] = useState(null);
@@ -45,6 +45,7 @@ export default function App() {
   const [activityRequested, setActivityRequested] = useState(false);
   const [planActivity, setPlanActivity] = useState(null);
   const [planTarget, setPlanTarget] = useState(null);
+  const [planVersion, setPlanVersion] = useState(0);
   const [spendingVersion, setSpendingVersion] = useState(0);
   const [search, setSearch] = useState("");
   const [selectedDate, setSelectedDate] = useState("");
@@ -247,6 +248,9 @@ export default function App() {
       () => transactionId ? updateTransaction(session, transactionId, payload) : createTransaction(session, payload),
       (saved) => {
         cacheLedgerChange(before, saved);
+        if (before && isBorrowedFunds(before) && before.account_id !== saved.account_id) {
+          setPlanVersion((version) => version + 1);
+        }
         notifySaved(transactionId ? "Transaction updated." : "Transaction added.");
       },
     );
@@ -394,7 +398,7 @@ export default function App() {
           {!loading && !loadFailed && (
             <FinancePage accounts={accounts} cacheLedgerChange={cacheLedgerChange} runMutation={runMutation}
               session={session} transactions={[...transactions, ...pendingDeletes.map(({ transaction }) => transaction)]}
-              visible={activePage === "finance"} planTarget={planTarget} activityRequested={activityRequested}
+              visible={activePage === "finance"} planTarget={planTarget} planVersion={planVersion} activityRequested={activityRequested}
               onActivityData={setPlanActivity} onPlanChange={setSpendingVersion} onPlanNavigate={openPlanSection}
               onHistory={(date) => navigate("transactions", date)} />
           )}

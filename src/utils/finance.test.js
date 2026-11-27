@@ -4,6 +4,9 @@ import {
   filterTransactionsByPeriod,
   getDailyExpenseTotals,
   getManilaDateKey,
+  groupActivityByCategory,
+  isBorrowedFunds,
+  isOrdinaryIncome,
   manilaDateTimeInput,
   manilaDateTimeToIso,
 } from "./finance.js";
@@ -30,4 +33,16 @@ test("daily expense totals and period filters use Manila calendar days", () => {
     filterTransactionsByPeriod(transactions, "today", new Date("2027-01-31T16:00:00Z")),
     [transactions[0], transactions[2]],
   );
+});
+
+test("borrowed funds stay out of ordinary income and have a separate activity type", () => {
+  const borrowed = { account_id: 1, amount: "75", is_income: true, category: "Borrowed Funds", date: "2027-01-31T16:30:00Z" };
+  const income = { account_id: 1, amount: "25", is_income: true, category: "Salary", date: "2027-01-31T16:30:00Z" };
+
+  assert.equal(isBorrowedFunds(borrowed), true);
+  assert.equal(isOrdinaryIncome(borrowed), false);
+  assert.equal(isOrdinaryIncome(income), true);
+  assert.deepEqual(groupActivityByCategory([borrowed, income], [{ id: 1, currency: "PHP" }]).map(({ type }) => type), [
+    "borrowed", "income",
+  ]);
 });
