@@ -1,4 +1,4 @@
-export function getBalanceValidation({ account, transaction, amount, isIncome, isTransfer }) {
+export function getBalanceValidation({ account, transaction, amount, isIncome, isTransfer, transferDestinationId }) {
   // Compare whole cents to avoid decimal rounding errors at the balance limit.
   const cents = (value) => Math.round(Number(value) * 100);
   let available = cents(account?.balance ?? 0);
@@ -7,7 +7,12 @@ export function getBalanceValidation({ account, transaction, amount, isIncome, i
   const amountCents = cents(amount);
 
   // The current balance already includes the original transaction.
-  if (sameAccount) available += transaction.is_income ? -originalAmount : originalAmount;
+  if (transaction && transferDestinationId !== undefined) {
+    if (sameAccount) available += originalAmount;
+    if (String(transferDestinationId) === String(account?.id)) available -= originalAmount;
+  } else if (sameAccount) {
+    available += transaction.is_income ? -originalAmount : originalAmount;
+  }
 
   const unchanged = sameAccount && !isTransfer
     && transaction.is_income === isIncome && originalAmount === amountCents;

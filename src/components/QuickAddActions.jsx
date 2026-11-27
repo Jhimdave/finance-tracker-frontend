@@ -31,11 +31,11 @@ export default function QuickAddActions({ onAddIncome, onAddExpense, onAddAccoun
   }, [open]);
 
   const actions = [
-    { label: "Add income", icon: ArrowDownLeft, onSelect: onAddIncome },
-    { label: "Add expense", icon: ArrowUpRight, onSelect: onAddExpense },
-    { label: "Add account", icon: Landmark, onSelect: onAddAccount },
+    { label: "Income", icon: ArrowDownLeft, onSelect: onAddIncome },
+    { label: "Expense", icon: ArrowUpRight, onSelect: onAddExpense },
+    { label: "Account", icon: Landmark, onSelect: onAddAccount },
     { label: "Transfer", icon: ArrowLeftRight, onSelect: onAddTransfer },
-    { label: "Add debt", icon: ReceiptText, onSelect: () => onPlanAction("debt") }
+    { label: "Debts", icon: ReceiptText, onSelect: () => onPlanAction("debt") }
   ];
 
   function moveFocus(event) {

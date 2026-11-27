@@ -159,12 +159,20 @@ export function getTransactions(token, signal) {
   return request("/transactions/", { token, signal });
 }
 
+export function getTransfers(token, signal) {
+  return request("/transfers/", { token, signal });
+}
+
 export function createTransaction(token, transaction) {
   return request("/transactions/", { token, method: "POST", body: transaction });
 }
 
 export function createTransfer(token, transfer) {
   return request("/transfers/", { token, method: "POST", body: transfer });
+}
+
+export function updateTransfer(token, transactionId, transfer) {
+  return request(`/transfers/${transactionId}`, { token, method: "PATCH", body: transfer });
 }
 
 export function updateTransaction(token, transactionId, transaction) {

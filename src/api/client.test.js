@@ -3,6 +3,7 @@ import test from "node:test";
 import { ApiError, createSession, deleteAccount, deleteTransaction, financeRequest, getAccounts, restoreSession, signOut } from "./client.js";
 import { applyLedgerChange, cents } from "../utils/ledgerCache.js";
 import { ledgerTotals } from "../utils/planMetrics.js";
+import { getBalanceValidation } from "../utils/transactionValidation.js";
 
 test("cache applies exact cents for creates, edits, moves, deletes and transfers", () => {
   const accounts = [{ id: 1, balance: "100.02" }, { id: 2, balance: "12.03" }];
@@ -14,7 +15,26 @@ test("cache applies exact cents for creates, edits, moves, deletes and transfers
   assert.deepEqual(edited.map(({ balance }) => balance), ["100.02", "12.28"]);
   assert.deepEqual(applyLedgerChange(edited, moved, null), accounts);
   const transfer = { account_id: 1, is_income: true, amount: "1.23" };
-  assert.deepEqual(applyLedgerChange(accounts, null, transfer, 2).map(({ balance }) => balance), ["98.79", "13.26"]);
+  const transferred = applyLedgerChange(accounts, null, transfer, 2);
+  assert.deepEqual(transferred.map(({ balance }) => balance), ["98.79", "13.26"]);
+  const editedTransfer = { account_id: 2, is_income: true, amount: "2.50" };
+  assert.deepEqual(applyLedgerChange(transferred, transfer, editedTransfer, 1, 2).map(({ balance }) => balance), ["102.52", "9.53"]);
+  assert.equal(getBalanceValidation({
+    account: { id: 1, balance: "98.79" },
+    transaction: transfer,
+    amount: "100.02",
+    isIncome: false,
+    isTransfer: true,
+    transferDestinationId: 2,
+  }).exceedsBalance, false);
+  assert.equal(getBalanceValidation({
+    account: { id: 1, balance: "98.79" },
+    transaction: transfer,
+    amount: "100.03",
+    isIncome: false,
+    isTransfer: true,
+    transferDestinationId: 2,
+  }).exceedsBalance, true);
   assert.equal(cents("1.2E-1"), 12n);
 });
 

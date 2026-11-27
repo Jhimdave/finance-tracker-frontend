@@ -20,7 +20,7 @@ function TransactionRows({ transactions, accounts, limit, onEdit, onDelete }) {
             const lent = isLentFunds(transaction);
             const income = Boolean(transaction.is_income) && !transfer;
             const managed = Boolean(transaction.managed);
-            const editable = !transfer && !managed && !debtPayment;
+            const editable = !managed && !debtPayment;
             const deletable = !transfer && !managed && !lent && !debtPayment;
             const account = accounts.find((item) => item.id === transaction.account_id);
             const title = transaction.description?.trim() || transaction.category || "Transaction";
@@ -58,7 +58,7 @@ function HistoryTransaction({ transaction, account, onEdit, onDelete }) {
   const lent = isLentFunds(transaction);
   const income = Boolean(transaction.is_income) && !transfer;
   const managed = Boolean(transaction.managed);
-  const editable = !transfer && !managed && !debtPayment;
+  const editable = !managed && !debtPayment;
   const deletable = !transfer && !managed && !lent && !debtPayment;
   const title = transaction.description?.trim() || transaction.category || "Transaction";
   const CategoryIcon = getCategoryIcon(transaction.category);

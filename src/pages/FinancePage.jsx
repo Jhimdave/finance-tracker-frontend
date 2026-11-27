@@ -3,6 +3,7 @@ import {
   CreditCard, HandCoins, History, Landmark, Pencil, Percent, Plus, RefreshCw, Repeat, Wallet,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ApiError, financeRequest, getFinanceCollection } from "../api/client.js";
 import FinanceActivityList from "../components/FinanceActivityList.jsx";
 import { buildFinanceActivity } from "../utils/financeActivity.js";
@@ -107,8 +108,9 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
   const [receiptPayment, setReceiptPayment] = useState(null);
   const loanPaymentKeys = useRef(new Map());
   const handledPlanTarget = useRef(null);
+  const refreshPayDebtOnLoad = useRef(false);
 
-  useEffect(() => { if (visible || activityRequested) setStarted(true); }, [visible, activityRequested]);
+  useEffect(() => { if (visible || activityRequested || planTarget?.action) setStarted(true); }, [visible, activityRequested, planTarget]);
   useEffect(() => {
     if (!started) return undefined;
     const controller = new AbortController();
@@ -185,7 +187,7 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
   const fundingAccount = (label, currency, id) => text("account_id", label, { accounts: accountOptions(currency), value: id == null ? undefined : String(id) });
 
   function update(key, row) {
-    setData((current) => ({ ...current, [key]: upsert(current[key], row).sort((a, b) => a.id - b.id) }));
+    setData((current) => current ? { ...current, [key]: upsert(current[key], row).sort((a, b) => a.id - b.id) } : current);
   }
 
   function write(path, body, apply, method = "POST", paymentKey) {
@@ -233,14 +235,17 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
   }
 
   useEffect(() => {
-    if (!visible || !data || !planTarget || handledPlanTarget.current === planTarget) return;
-    handledPlanTarget.current = planTarget;
+    if (!planTarget || handledPlanTarget.current === planTarget) return;
     if (planTarget.action) {
+      if (planTarget.action !== "debt" && !data) return;
+      handledPlanTarget.current = planTarget;
       if (planTarget.action === "debt") debtForm();
       if (planTarget.action === "loan") loanForm();
       if (planTarget.action === "rule") ruleForm();
       return;
     }
+    if (!visible || !data) return;
+    handledPlanTarget.current = planTarget;
     const { section, recordId } = planTarget;
     if (section === "debts" && recordId) setSelectedDebt(recordId);
     if (section === "schedule" && recordId) setExpanded((current) => ({ ...current, schedule: true }));
@@ -253,22 +258,39 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
     setScrollTarget(null);
   }, [visible, scrollTarget]);
 
-  if (!started && !visible) return null;
+  useEffect(() => {
+    if (!data || !refreshPayDebtOnLoad.current) return;
+    refreshPayDebtOnLoad.current = false;
+    debtPaymentForm();
+  }, [data]);
+
+  const modal = form
+    ? createPortal(<FinanceForm key={form.id} {...form} onClose={() => {
+      refreshPayDebtOnLoad.current = false;
+      setForm((current) => current === form ? null : current);
+    }} />, document.body)
+    : null;
+
+  if (!started && !visible) return modal;
   if (!data) return (
-    <section className="finance-page plan-workspace" aria-label="Finance plan">
-      {error ? <div className="plan-history-alert" role="alert"><p>{error}</p>
-        <button type="button" onClick={() => setRetry((value) => value + 1)}>Retry</button></div>
-        : <div className="plan-loading" role="status">
-          <span className="loading-spinner" aria-hidden="true" /> Loading your financial plan…
-        </div>}
-    </section>
+    <>
+      {modal}
+      <section className="finance-page plan-workspace" aria-label="Finance plan">
+        {error ? <div className="plan-history-alert" role="alert"><p>{error}</p>
+          <button type="button" onClick={() => setRetry((value) => value + 1)}>Retry</button></div>
+          : <div className="plan-loading" role="status">
+            <span className="loading-spinner" aria-hidden="true" /> Loading your financial plan…
+          </div>}
+      </section>
+    </>
   );
 
   function debtForm(debt) {
+    refreshPayDebtOnLoad.current = false;
     const terms = [
-      ...(debt ? [] : [fundingAccount("Account receiving borrowed funds", debt?.currency)]),
-      text("creditor_name", "Creditor", { value: debt?.creditor_name, maxLength: 160 }),
-      text("interest_rate", "Interest rate (%)", { type: "number", min: 0, max: "999.999999", step: "0.000001", value: debt?.interest_rate ?? "0" }),
+      ...(debt ? [] : [fundingAccount("Receiving account", debt?.currency)]),
+      text("creditor_name", "Creditor", { value: debt?.creditor_name, maxLength: 160, placeholder: "Bank, card, or person" }),
+      text("interest_rate", "Interest rate (%)", { type: "number", min: 0, max: "999.999999", step: "0.000001", value: debt?.interest_rate ?? "0", placeholder: "0" }),
       choice("interest_period", "Interest period", [["monthly", "Monthly"], ["annual", "Annual"]], debt?.interest_period ?? "annual"),
       choice("interest_method", "Interest method", ["simple", "compound", "fixed"], debt?.interest_method ?? "simple"),
       choice("payment_frequency", "Payment frequency", [["irregular", "Flexible (pay anytime)"], "weekly", "biweekly", "monthly", "quarterly", "yearly"], debt?.payment_frequency ?? "monthly"),
@@ -277,7 +299,7 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
       money("minimum_payment", "Minimum payment", debt?.minimum_payment ?? "0"),
     ];
     const fields = [...terms, money("original_principal", "Original principal", debt?.original_principal),
-      ...(debt ? [] : [money("remaining_principal", "Current principal (optional)", "", false)])];
+      ...(debt ? [] : [money("remaining_principal", "Current principal (optional)", "", false, "Same as original")])];
     openForm(debt ? "Edit debt" : "Add a debt", fields, (values) => {
       const body = { ...values, account_id: debt?.account_id ?? Number(values.account_id),
         next_due_date: values.next_due_date || null, maturity_date: values.maturity_date || null };
@@ -291,6 +313,7 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
           return;
         }
         const { borrowing_transaction: borrowingTransaction, ...savedDebt } = saved;
+        if (!data) setRetry((value) => value + 1);
         update("debts", savedDebt);
         if (borrowingTransaction) cacheLedgerChange(null, borrowingTransaction);
       }, debt ? "PATCH" : "POST");
@@ -379,16 +402,22 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
   }
 
    function debtPaymentForm(debt, payment) {
-    const activeDebts = data.debts.filter((item) => item.status !== "archived");
+    const loadingDebts = !data;
+    refreshPayDebtOnLoad.current = loadingDebts;
+    const activeDebts = (data?.debts ?? []).filter((item) => item.status !== "archived");
     // Only offer debts that still have something to pay
     const payableDebts = activeDebts.filter((item) => (
       cents(item.remaining_principal) > 0n || cents(item.accrued_interest ?? "0") > 0n
     ));
     const automated = !payment || payment.automatic_allocation;
+    const noPayableDebts = !loadingDebts && !debt && !payment && !payableDebts.length;
     const fields = [
       ...(!debt ? [choice("debt_id", "Debt to pay", payableDebts.map((item) => [
         String(item.id), `${item.creditor_name} · ${formatMoney(item.remaining_principal, item.currency)} principal`,
-      ]), "")] : []),
+      ]), "", true, {
+        fullWidth: true,
+        currencies: Object.fromEntries(payableDebts.map((item) => [String(item.id), item.currency])),
+      })] : []),
       ...(!payment || payment.transaction_id
         ? [fundingAccount("Pay from account", debt?.currency, payment?.account_id ?? debt?.account_id)]
         : []),
@@ -447,6 +476,13 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
       : { label: "Total payment", currency: debt?.currency ?? defaultCurrency, sum: ["principal_paid", "interest_paid", "fees_paid"] },
     {
       note: "Payments cover accrued interest first; any remainder reduces principal. Monthly interest accrues while principal remains.",
+      ...(loadingDebts ? {
+        notice: "Loading your debts…",
+        submitDisabled: true,
+      } : noPayableDebts ? {
+        notice: "No active debts with an outstanding balance to pay. Add a debt first.",
+        submitDisabled: true,
+      } : {}),
       ...(!payment ? { modeToggle: debtModeToggle("pay") } : {}),
     });
   }
@@ -609,7 +645,7 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
         <p>Some payment histories are unavailable. Affected totals are hidden.</p>
         <button type="button" disabled={historyLoading} onClick={retryPaymentHistory}>Retry payment history</button>
       </div>}
-      {form && <FinanceForm key={form.id} {...form} onClose={() => setForm((current) => current === form ? null : current)} />}
+      {modal}
 
       <section className="plan-summary" aria-labelledby="plan-summary-title">
         <h2 id="plan-summary-title">Financial summary</h2>
@@ -633,8 +669,12 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
             <h3>{currency}</h3>
             <div className="plan-metrics">{metrics.map(([label, value, caption, Icon, tone]) => (
               <article key={label} className={`plan-metric tone-${tone}`}>
-                <div><span className="plan-metric-icon"><Icon size={16} aria-hidden="true" /></span>{label}</div>
-                <strong>{value === null ? "—" : amount(value, currency)}</strong><small>{caption}</small>
+                <div className="plan-metric-head">
+                  <span>{label}</span>
+                  <span className="plan-metric-icon"><Icon size={17} aria-hidden="true" /></span>
+                </div>
+                <strong className="plan-metric-value">{value === null ? "—" : amount(value, currency)}</strong>
+                <small className="plan-metric-caption">{caption}</small>
               </article>
             ))}</div>
           </section>;

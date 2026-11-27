@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Check } from "lucide-react";
 import { getCategoryIcon } from "../utils/categoryIcons.js";
-import { formatMoney, isBorrowedFunds, isLentFunds } from "../utils/finance.js";
+import { formatMoney, isBorrowedFunds, isLentFunds, isTransfer as isTransferTransaction } from "../utils/finance.js";
 import { getBalanceValidation } from "../utils/transactionValidation.js";
 import DialogShell from "../ui/DialogShell.jsx";
 import AccountSelect from "../ui/AccountSelect.jsx";
@@ -27,11 +27,12 @@ const CATEGORY_COLORS = {
   Gift: "#e7a1d2",
 };
 
-export default function TransactionDialog({ transaction, accounts, initialIsIncome = false, initialIsTransfer = false, initialDate, onSave, onTransfer, onClose, onCreateAccount }) {
+export default function TransactionDialog({ transaction, transfer, accounts, initialIsIncome = false, initialIsTransfer = false, initialDate, onSave, onTransfer, onClose, onCreateAccount }) {
   const borrowedFunds = isBorrowedFunds(transaction || {});
   const lentFunds = isLentFunds(transaction || {});
+  const editingTransfer = Boolean(transaction && isTransferTransaction(transaction));
   const initialIncome = transaction?.is_income ?? initialIsIncome;
-  const initialAccountId = String(transaction?.account_id ?? accounts[0]?.id ?? "");
+  const initialAccountId = String(transfer?.source_account_id ?? transaction?.account_id ?? accounts[0]?.id ?? "");
   const transactionCurrency = accounts.find((account) => String(account.id) === initialAccountId)?.currency;
   const accountOptions = transaction && transactionCurrency
     ? accounts.filter((account) => account.currency === transactionCurrency)
@@ -40,26 +41,31 @@ export default function TransactionDialog({ transaction, accounts, initialIsInco
   const initialDestination = accounts.find((account) => String(account.id) !== initialAccountId && account.currency === initialAccount?.currency);
   const [form, setForm] = useState(() => ({
     account_id: initialAccountId,
-    destination_account_id: String(initialDestination?.id ?? ""),
+    destination_account_id: String(transfer?.destination_account_id ?? initialDestination?.id ?? ""),
     amount: transaction?.amount ?? "",
     category: transaction?.category?.trim() || (initialIncome ? "Salary" : "Food"),
     description: transaction?.description ?? "",
     date: transaction ? manilaDateTimeInput(transaction.date) : manilaDateTimeInput(new Date(), initialDate),
     is_income: initialIncome,
   }));
-  const [isTransfer, setIsTransfer] = useState(initialIsTransfer && !transaction);
+  const [isTransfer, setIsTransfer] = useState((initialIsTransfer && !transaction) || editingTransfer);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const categoryOptions = form.is_income ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
   const categories = transaction?.category && !categoryOptions.includes(form.category)
     ? [form.category, ...categoryOptions]
     : categoryOptions;
-  const selectedAccount = accountOptions.find((account) => String(account.id) === form.account_id);
+  const selectedAccount = (editingTransfer ? accounts : accountOptions).find((account) => String(account.id) === form.account_id);
   const destinationAccounts = accounts.filter((account) => account.currency === selectedAccount?.currency && String(account.id) !== form.account_id);
   const canTransfer = destinationAccounts.length > 0;
   const selectedType = isTransfer ? "transfer" : form.is_income ? "income" : "expense";
   const { available, exceedsBalance } = getBalanceValidation({
-    account: selectedAccount, transaction, amount: form.amount, isIncome: form.is_income, isTransfer,
+    account: selectedAccount,
+    transaction,
+    amount: form.amount,
+    isIncome: form.is_income,
+    isTransfer,
+    transferDestinationId: editingTransfer ? transfer?.destination_account_id : undefined,
   });
   const balanceMessage = exceedsBalance
     ? `Amount exceeds the available balance of ${formatMoney(available, selectedAccount?.currency)}.`
@@ -144,13 +150,14 @@ export default function TransactionDialog({ transaction, accounts, initialIsInco
       description={borrowedFunds
         ? "Amount changes adjust the account balance only. Debt principal will not change."
         : lentFunds ? "Moving this entry also moves its loan. Account changes do not change the loan principal or repayment history."
+        : editingTransfer ? "Update the accounts, amount, or date of this transfer."
         : transaction ? "Update the details of this transaction." : isTransfer ? "Move money between accounts in the same currency." : "Record income or an expense in an account."}
       onClose={onClose}
       className="transaction-dialog"
-      title={borrowedFunds ? "Edit borrowed funds" : lentFunds ? "Edit money lent" : transaction ? "Edit transaction" : isTransfer ? "New transfer" : "New transaction"}
+      title={borrowedFunds ? "Edit borrowed funds" : lentFunds ? "Edit money lent" : editingTransfer ? "Edit transfer" : transaction ? "Edit transaction" : isTransfer ? "New transfer" : "New transaction"}
     >
       <form className={`dialog-form transaction-form ${isTransfer ? "is-transfer" : form.is_income ? "is-income" : "is-expense"}`} onSubmit={handleSubmit}>
-        {!borrowedFunds && !lentFunds && <div aria-label="Transaction type" className={`transaction-type-toggle${transaction ? "" : " has-transfer"}`} role="group">
+        {!borrowedFunds && !lentFunds && !editingTransfer && <div aria-label="Transaction type" className={`transaction-type-toggle${transaction ? "" : " has-transfer"}`} role="group">
           {(transaction ? ["expense", "income"] : ["expense", "income", "transfer"]).map((type) => (
             <button
               aria-pressed={selectedType === type}
@@ -237,7 +244,7 @@ export default function TransactionDialog({ transaction, accounts, initialIsInco
         )}
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="dialog-actions">
-          <button className="button button-primary" disabled={saving || !selectedAccount || exceedsBalance || (isTransfer && !canTransfer)} type="submit">{saving ? "Saving..." : transaction ? "Save changes" : isTransfer ? "Transfer funds" : `Save ${form.is_income ? "income" : "expense"}`}</button>
+          <button className="button button-primary" disabled={saving || !selectedAccount || exceedsBalance || (isTransfer && !canTransfer)} type="submit">{saving ? "Saving..." : editingTransfer ? "Save changes" : transaction ? "Save changes" : isTransfer ? "Transfer funds" : `Save ${form.is_income ? "income" : "expense"}`}</button>
         </div>
       </form>
     </DialogShell>

@@ -11,10 +11,12 @@ import {
   getAccounts,
   getCurrentUser,
   getTransactions,
+  getTransfers,
   restoreSession,
   signOut,
   updateAccount,
   updateTransaction,
+  updateTransfer,
 } from "./api/client.js";
 import AccountDialog from "./components/AccountDialog.jsx";
 import AuthPage from "./pages/AuthPage.jsx";
@@ -40,6 +42,7 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [accounts, setAccounts] = useState([]);
   const [transactions, setTransactions] = useState([]);
+  const [transfers, setTransfers] = useState([]);
   const [activePage, setActivePage] = useState("dashboard");
   const [warnings, setWarnings] = useState([]);
   const [activityRequested, setActivityRequested] = useState(false);
@@ -101,13 +104,15 @@ export default function App() {
       getCurrentUser(session, controller.signal),
       getAccounts(session, controller.signal),
       getTransactions(session, controller.signal),
-    ]).then(([profile, accountData, transactionData]) => {
+      getTransfers(session, controller.signal),
+    ]).then(([profile, accountData, transactionData, transferData]) => {
       if (controller.signal.aborted || !session.active) return;
-      if (!Array.isArray(accountData) || !Array.isArray(transactionData)) {
+      if (!Array.isArray(accountData) || !Array.isArray(transactionData) || !Array.isArray(transferData)) {
         throw new Error("The API returned data in an unexpected format.");
       }
       setUser(profile);
       setAccounts(accountData);
+      setTransfers(transferData);
       cachedTransactionIds.current = new Set(transactionData.map(({ id }) => id));
       setTransactions(sortTransactions(transactionData.filter((transaction) => !pendingDeleteIds.current.has(transaction.id))));
     }).catch((requestError) => {
@@ -168,6 +173,7 @@ export default function App() {
     setUser(null);
     setAccounts([]);
     setTransactions([]);
+    setTransfers([]);
     cachedTransactionIds.current.clear();
     setSearch("");
     setSelectedDate("");
@@ -206,7 +212,10 @@ export default function App() {
   function openTransactionDialog(transaction = null, initialIsIncome = false, initialIsTransfer = false, initialDate) {
     if (transaction?.managed || isDebtPayment(transaction || {})) return;
     const contextDate = activePage === "dashboard" ? homeDate : activePage === "transactions" ? selectedDate : "";
-    setDialog({ type: "transaction", transaction, initialIsIncome, initialIsTransfer, initialDate: initialDate || contextDate || undefined });
+    const transfer = transaction && isTransfer(transaction)
+      ? transfers.find((item) => item.transaction_id === transaction.id)
+      : null;
+    setDialog({ type: "transaction", transaction, transfer, initialIsIncome, initialIsTransfer, initialDate: initialDate || contextDate || undefined });
   }
 
   function openAccountDialog(account = null, initialCurrency = "PHP") {
@@ -231,12 +240,12 @@ export default function App() {
     return operation;
   }
 
-  function cacheLedgerChange(before, after, transferDestination) {
+  function cacheLedgerChange(before, after, transferDestination, beforeTransferDestination) {
     if (!before && cachedTransactionIds.current.has(after.id)) return;
     if (after) cachedTransactionIds.current.add(after.id);
     else cachedTransactionIds.current.delete(before.id);
     setSpendingVersion((version) => version + 1);
-    setAccounts((current) => applyLedgerChange(current, before, after, transferDestination));
+    setAccounts((current) => applyLedgerChange(current, before, after, transferDestination, beforeTransferDestination));
     setTransactions((current) => sortTransactions(after
       ? upsert(current, after)
       : current.filter((item) => item.id !== before.id)));
@@ -256,11 +265,27 @@ export default function App() {
     );
   }
 
-  function saveTransfer(payload) {
-    return runMutation(() => createTransfer(session, payload), ({ destination_transaction: saved }) => {
-      cacheLedgerChange(null, saved, payload.destination_account_id);
-      notifySaved("Transfer completed.");
-    });
+  function saveTransfer(payload, transactionId) {
+    const before = transactionId ? transactions.find((item) => item.id === transactionId) : null;
+    const beforeTransfer = transactionId ? transfers.find((item) => item.transaction_id === transactionId) : null;
+    return runMutation(
+      () => transactionId ? updateTransfer(session, transactionId, payload) : createTransfer(session, payload),
+      (result) => {
+        const saved = result.destination_transaction;
+        const nextTransfer = {
+          transaction_id: saved.id,
+          source_account_id: result.source_account_id ?? payload.account_id,
+          destination_account_id: result.destination_account_id ?? payload.destination_account_id,
+          memo: result.memo ?? payload.description,
+        };
+        setTransfers((current) => [
+          ...current.filter((item) => item.transaction_id !== saved.id),
+          nextTransfer,
+        ]);
+        cacheLedgerChange(before, saved, nextTransfer.destination_account_id, beforeTransfer?.destination_account_id);
+        notifySaved(transactionId ? "Transfer updated." : "Transfer completed.");
+      },
+    );
   }
 
   function queueTransactionDelete(transaction) {
@@ -449,8 +474,9 @@ export default function App() {
           onClose={() => setDialog(null)}
           onCreateAccount={() => openAccountDialog()}
           onSave={(payload) => saveTransaction(payload, dialog.transaction?.id)}
-          onTransfer={saveTransfer}
+          onTransfer={(payload) => saveTransfer(payload, dialog.transaction?.id)}
           transaction={dialog.transaction}
+          transfer={dialog.transfer}
         />
       )}
       {dialog?.type === "account" && (
@@ -476,10 +502,7 @@ export default function App() {
         onAddExpense={() => openTransactionDialog(null, false)}
         onAddIncome={() => openTransactionDialog(null, true)}
         onAddTransfer={() => openTransactionDialog(null, false, true)}
-        onPlanAction={(action) => {
-          setPlanTarget({ action });
-          navigate("finance");
-        }}
+        onPlanAction={(action) => setPlanTarget({ action })}
       />}
       {pendingDeletes.length > 0 && (
         <div aria-live="polite" className="undo-stack">

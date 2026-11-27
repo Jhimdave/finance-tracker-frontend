@@ -20,7 +20,7 @@ export function upsert(rows, row) {
   return [...rows.filter((item) => item.id !== row.id), row];
 }
 
-export function applyLedgerChange(accounts, before, after, transferDestination) {
+export function applyLedgerChange(accounts, before, after, transferDestination, beforeTransferDestination) {
   const changes = new Map();
   function add(accountId, amount) {
     changes.set(accountId, (changes.get(accountId) ?? 0n) + amount);
@@ -28,7 +28,12 @@ export function applyLedgerChange(accounts, before, after, transferDestination) 
   function effect(transaction) {
     return cents(transaction.amount) * (transaction.is_income ? 1n : -1n);
   }
-  if (before) add(before.account_id, -effect(before));
+  if (before && beforeTransferDestination !== undefined) {
+    add(before.account_id, cents(before.amount));
+    add(beforeTransferDestination, -cents(before.amount));
+  } else if (before) {
+    add(before.account_id, -effect(before));
+  }
   if (after && transferDestination !== undefined) {
     add(after.account_id, -cents(after.amount));
     add(transferDestination, cents(after.amount));
