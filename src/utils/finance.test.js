@@ -1,0 +1,33 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  filterTransactionsByPeriod,
+  getDailyExpenseTotals,
+  getManilaDateKey,
+  manilaDateTimeInput,
+  manilaDateTimeToIso,
+} from "./finance.js";
+
+test("Manila timestamps map to the correct local date and datetime input", () => {
+  const timestamp = "2027-01-31T16:30:00.000Z";
+  assert.equal(getManilaDateKey(timestamp), "2027-02-01");
+  assert.equal(manilaDateTimeInput(timestamp), "2027-02-01T00:30");
+  assert.equal(manilaDateTimeToIso("2027-02-01T00:30"), timestamp);
+});
+
+test("daily expense totals and period filters use Manila calendar days", () => {
+  const transactions = [
+    { account_id: 1, amount: "12", is_income: false, category: "Food", date: "2027-01-31T16:30:00Z" },
+    { account_id: 1, amount: "8", is_income: false, category: "Food", date: "2027-01-31T15:59:00Z" },
+    { account_id: 1, amount: "6", is_income: false, category: "Transfer", date: "2027-01-31T16:45:00Z" },
+  ];
+
+  assert.deepEqual([...getDailyExpenseTotals(transactions, [{ id: 1, currency: "PHP" }], "PHP")], [
+    ["2027-02-01", 12],
+    ["2027-01-31", 8],
+  ]);
+  assert.deepEqual(
+    filterTransactionsByPeriod(transactions, "today", new Date("2027-01-31T16:00:00Z")),
+    [transactions[0], transactions[2]],
+  );
+});

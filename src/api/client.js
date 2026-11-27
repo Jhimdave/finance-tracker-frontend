@@ -1,4 +1,4 @@
-const API_BASE_URL = import.meta.env?.VITE_API_BASE_URL || "/api";
+const API_BASE_URL = (import.meta.env?.VITE_API_BASE_URL || "/api").replace(/\/+$/, "");
 
 export class ApiError extends Error {
   constructor(message, status) {
@@ -8,17 +8,18 @@ export class ApiError extends Error {
   }
 }
 
-async function send(path, { token, method = "GET", body, signal, sessionRequest = false, sessionId } = {}) {
+async function send(path, { token, method = "GET", body, signal, sessionRequest = false, sessionId, paymentKey } = {}) {
   const headers = new Headers();
   let requestBody = body;
 
   if (token) headers.set("Authorization", `Bearer ${token}`);
   if (sessionRequest) headers.set("X-Session-Request", "1");
   if (sessionId !== undefined) headers.set("X-Session-ID", String(sessionId));
+  if (paymentKey) headers.set("Idempotency-Key", paymentKey);
 
   if (body instanceof URLSearchParams) {
     headers.set("Content-Type", "application/x-www-form-urlencoded");
-  } else if (body !== undefined) {
+  } else if (body !== undefined && !(body instanceof FormData)) {
     headers.set("Content-Type", "application/json");
     requestBody = JSON.stringify(body);
   }
@@ -68,8 +69,13 @@ export function createSession(payload, onExpired) {
   return { id: payload.session_id, accessToken: payload.access_token, active: true, onExpired };
 }
 
+function withSessionCookie(action) {
+  const locks = globalThis.navigator?.locks;
+  return locks ? locks.request(`ledgerly-session:${API_BASE_URL}`, action) : action();
+}
+
 function refreshSession() {
-  return send("/auth/refresh", { method: "POST", sessionRequest: true });
+  return withSessionCookie(() => send("/auth/refresh", { method: "POST", sessionRequest: true }));
 }
 
 let restoreRequest;
@@ -90,7 +96,7 @@ async function request(path, { token, ...options } = {}) {
   try {
     return await send(path, { ...options, token: sentToken });
   } catch (error) {
-    if (!isUnauthorized(error) || options.signal?.aborted || !session.active) throw error;
+    if (!isUnauthorized(error) || options.signal?.aborted || !session.active || session.signingOut) throw error;
   }
 
   try {
@@ -117,16 +123,24 @@ async function request(path, { token, ...options } = {}) {
 }
 
 export async function signOut(session) {
-  await send("/auth/logout", { method: "POST", sessionRequest: true, sessionId: session.id });
-  session.active = false;
+  session.signingOut = true;
+  try {
+    await session.refreshRequest?.catch(() => {});
+    await withSessionCookie(() => send("/auth/logout", {
+      method: "POST", sessionRequest: true, sessionId: session.id,
+    }));
+    session.active = false;
+  } finally {
+    session.signingOut = false;
+  }
 }
 
 export function login(email, password) {
-  return send("/auth/login", {
+  return withSessionCookie(() => send("/auth/login", {
     method: "POST",
     body: new URLSearchParams({ username: email, password }),
     sessionRequest: true,
-  });
+  }));
 }
 
 export function register(fullName, email, password) {
@@ -171,4 +185,21 @@ export function updateAccount(token, accountId, account) {
 
 export function deleteAccount(token, accountId) {
   return request(`/accounts/${accountId}`, { token, method: "DELETE" });
+}
+
+export function financeRequest(token, path, options) {
+  return request(path, { token, ...options });
+}
+
+export async function getFinanceCollection(token, path, signal) {
+  const rows = [];
+  let afterId = 0;
+  while (true) {
+    const page = await financeRequest(token, `${path}?after_id=${afterId}&limit=100`, { signal });
+    rows.push(...page);
+    if (page.length < 100) return rows;
+    const lastId = page.at(-1).id;
+    if (lastId <= afterId) throw new Error("The API returned an invalid page.");
+    afterId = lastId;
+  }
 }

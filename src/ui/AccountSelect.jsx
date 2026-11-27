@@ -1,17 +1,48 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Landmark } from "lucide-react";
 import { formatMoney } from "../utils/finance.js";
 
-export default function AccountSelect({ label, accounts, name, value, onChange, disabled = false }) {
+export default function AccountSelect({ label, accounts, name, value, onChange, disabled = false, floating = false }) {
   const id = useId();
   const root = useRef(null);
   const options = useRef(null);
+  const trigger = useRef(null);
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const selectedIndex = accounts.findIndex((account) => String(account.id) === String(value));
   const selected = accounts[selectedIndex];
   const unavailable = disabled || !accounts.length;
   const expanded = open && !unavailable;
+  const usePopover = floating && typeof HTMLElement !== "undefined" && "showPopover" in HTMLElement.prototype;
+
+  useLayoutEffect(() => {
+    if (!expanded || !usePopover) return;
+    const list = options.current;
+    function position() {
+      const anchor = trigger.current.getBoundingClientRect();
+      const gap = 6;
+      const viewportHeight = document.documentElement.clientHeight;
+      const below = Math.max(0, viewportHeight - anchor.bottom - 2 * gap);
+      const above = Math.max(0, anchor.top - 2 * gap);
+      const openBelow = below >= Math.min(list.scrollHeight, 176) || below >= above;
+      Object.assign(list.style, {
+        left: `${anchor.left}px`,
+        width: `${anchor.width}px`,
+        maxHeight: `${Math.min(176, openBelow ? below : above)}px`,
+        top: openBelow ? `${anchor.bottom + gap}px` : "auto",
+        bottom: openBelow ? "auto" : `${viewportHeight - anchor.top + gap}px`,
+      });
+    }
+    list.showPopover();
+    position();
+    window.addEventListener("resize", position);
+    window.addEventListener("scroll", position, true);
+    return () => {
+      window.removeEventListener("resize", position);
+      window.removeEventListener("scroll", position, true);
+      list.hidePopover();
+    };
+  }, [expanded, usePopover]);
 
   useEffect(() => {
     function dismiss(event) {
@@ -87,6 +118,7 @@ export default function AccountSelect({ label, accounts, name, value, onChange, 
         onClick={() => { setActiveIndex(Math.max(selectedIndex, 0)); setOpen(!expanded); }}
         onKeyDown={handleKeyDown}
         role="combobox"
+        ref={trigger}
         type="button"
       >
         <span aria-hidden="true" className={`account-select-icon account-tone-${Math.max(selectedIndex, 0) % 4}`}><Landmark size={18} /></span>
@@ -97,7 +129,8 @@ export default function AccountSelect({ label, accounts, name, value, onChange, 
         <ChevronDown aria-hidden="true" className={`account-select-chevron${expanded ? " is-open" : ""}`} size={16} />
       </button>
       {expanded && (
-        <ul aria-labelledby={`${id}-label`} className="account-select-options" id={`${id}-options`} ref={options} role="listbox">
+        <ul aria-labelledby={`${id}-label`} className={`account-select-options${floating ? usePopover ? " is-floating" : " is-inline" : ""}`}
+          id={`${id}-options`} popover={usePopover ? "manual" : undefined} ref={options} role="listbox">
           {accounts.map((account, index) => (
             <li
               aria-selected={String(account.id) === String(value)}

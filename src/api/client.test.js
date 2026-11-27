@@ -1,6 +1,58 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ApiError, createSession, deleteAccount, deleteTransaction, getAccounts, restoreSession, signOut } from "./client.js";
+import { ApiError, createSession, deleteAccount, deleteTransaction, financeRequest, getAccounts, restoreSession, signOut } from "./client.js";
+import { applyLedgerChange, cents } from "../utils/ledgerCache.js";
+import { ledgerTotals } from "../utils/planMetrics.js";
+
+test("cache applies exact cents for creates, edits, moves, deletes and transfers", () => {
+  const accounts = [{ id: 1, balance: "100.02" }, { id: 2, balance: "12.03" }];
+  const expense = { id: 1, account_id: 1, is_income: false, amount: "0.10" };
+  const moved = { ...expense, account_id: 2, is_income: true, amount: "0.25" };
+  const created = applyLedgerChange(accounts, null, expense);
+  assert.deepEqual(created.map(({ balance }) => balance), ["99.92", "12.03"]);
+  const edited = applyLedgerChange(created, expense, moved);
+  assert.deepEqual(edited.map(({ balance }) => balance), ["100.02", "12.28"]);
+  assert.deepEqual(applyLedgerChange(edited, moved, null), accounts);
+  const transfer = { account_id: 1, is_income: true, amount: "1.23" };
+  assert.deepEqual(applyLedgerChange(accounts, null, transfer, 2).map(({ balance }) => balance), ["98.79", "13.26"]);
+  assert.equal(cents("1.2E-1"), 12n);
+});
+
+test("plan spending excludes transfers and debt principal", () => {
+  const totals = ledgerTotals([
+    { id: 1, account_id: 1, is_income: true, category: "Transfer", amount: "150.00" },
+    { id: 2, account_id: 1, is_income: false, category: "Debt Payment", amount: "10.50" },
+    { id: 3, account_id: 1, is_income: false, category: "Food", amount: "1.01" },
+  ], [{ id: 1, currency: "PHP" }], [
+    { transaction_id: 2, principal_paid: "5.50", interest_paid: "4.75", fees_paid: "0.25" },
+  ]).get("PHP");
+  assert.equal(totals.income, 0n);
+  assert.equal(totals.expenses, 1151n);
+  assert.equal(totals.spending, 601n);
+});
+
+test("payment retry preserves idempotency key and receipt upload leaves multipart encoding to fetch", async (context) => {
+  const session = createSession({ access_token: "old", session_id: 12 }, () => assert.fail("Unexpected sign out"));
+  const tokens = [];
+  context.mock.method(globalThis, "fetch", async (url, { headers, body }) => {
+    if (url.endsWith("/auth/refresh")) return Response.json({ access_token: "new", session_id: 12 });
+    if (url.endsWith("/attachments")) {
+      assert.equal(headers.get("content-type"), null);
+      assert.equal(body.get("file").name, "receipt.png");
+      return Response.json({ id: 8 });
+    }
+    assert.equal(headers.get("Idempotency-Key"), "payment-12");
+    tokens.push(headers.get("Authorization"));
+    return tokens.length === 1 ? new Response(null, { status: 401 }) : Response.json({ id: 7 });
+  });
+  assert.deepEqual(await financeRequest(session, "/debts/2/payments",
+    { method: "POST", body: { principal_paid: "0.01" }, paymentKey: "payment-12" }), { id: 7 });
+  assert.deepEqual(tokens, ["Bearer old", "Bearer new"]);
+  const upload = new FormData();
+  upload.append("file", new Blob(["image"]), "receipt.png");
+  assert.deepEqual(await financeRequest(session, "/debts/2/payments/7/attachments",
+    { method: "POST", body: upload }), { id: 8 });
+});
 
 for (const [label, remove, path] of [
   ["transaction", deleteTransaction, "/api/transactions/by-id/12"],

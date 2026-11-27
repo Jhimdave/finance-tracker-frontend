@@ -4,9 +4,10 @@ const pageTitles = {
   dashboard: ["Overview", "Here’s your money at a glance."],
   transactions: ["History", "Recent transactions and daily expenses."],
   wallet: ["Wallet", "Your accounts, balances and recent income."],
+  finance: ["Plan", "Manage debts and scheduled payments."],
 };
 
-export default function TopBar({ activePage, user, search, onSearch, onLogout }) {
+export default function TopBar({ activePage, user, search, onSearch, onLogout, notificationBell }) {
   const [title, subtitle] = pageTitles[activePage];
   const initials = user?.full_name?.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "U";
 
@@ -26,6 +27,7 @@ export default function TopBar({ activePage, user, search, onSearch, onLogout })
         </label>
       )}
       <div className="topbar-actions">
+        {notificationBell}
         <div className="user-chip">
           <span className="avatar">{initials}</span>
           <span className="user-name">{user?.full_name || user?.email}</span>

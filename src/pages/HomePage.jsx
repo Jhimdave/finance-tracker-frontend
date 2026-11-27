@@ -1,11 +1,11 @@
 ﻿import { useState } from "react";
-import { ArrowDownLeft, ArrowUpRight, ReceiptText, TrendingUp } from "lucide-react";
-import AccountList from "../components/AccountList.jsx";
+import { ArrowDownLeft, ArrowUpRight, TrendingUp } from "lucide-react";
+
 import DatePicker from "../ui/DatePicker.jsx";
 import PeriodFilter, { periodDescriptions } from "../ui/PeriodFilter.jsx";
 import StatCard from "../ui/StatCard.jsx";
 import TransactionList from "../components/TransactionList.jsx";
-import { filterTransactionsByPeriod, formatDate, formatMoney, groupAmountsByCurrency, isTransfer, toDateKey } from "../utils/finance.js";
+import { filterTransactionsByPeriod, formatDate, formatMoney, getManilaDateKey, groupAmountsByCurrency, isTransfer } from "../utils/finance.js";
 
 function CurrencySummary({ values }) {
   if (!values.length) return "—";
@@ -13,23 +13,14 @@ function CurrencySummary({ values }) {
   return <span className="multi-currency-value">{values.map(({ currency, amount }) => <span key={currency}>{formatMoney(amount, currency)}</span>)}</span>;
 }
 
-export default function HomePage({ accounts, transactions, transactionCounts, onNavigate, onCreateAccount, onEditAccount, onDeleteAccount, selectedDate = "", onSelectDate, onAddTransaction }) {
+export default function HomePage({ accounts, transactions, onNavigate, planning, selectedDate = "", onSelectDate, onAddTransaction }) {
   const now = new Date();
-  const today = toDateKey(now.getFullYear(), now.getMonth(), now.getDate());
+  const today = getManilaDateKey(now);
   const [period, setPeriod] = useState(() => selectedDate && selectedDate !== today ? "day" : "today");
-  const [revealedBalances, setRevealedBalances] = useState(new Set());
-  const hiddenBalances = new Set(accounts.filter((account) => !revealedBalances.has(account.id)).map((account) => account.id));
-  function toggleBalance(accountId) {
-    setRevealedBalances((current) => {
-      const next = new Set(current);
-      if (next.has(accountId)) next.delete(accountId);
-      else next.add(accountId);
-      return next;
-    });
-  }
   const entryDate = selectedDate || today;
   const viewingDay = period === "day" && selectedDate;
-  const activity = viewingDay ? transactions.filter((item) => item.date === selectedDate) : filterTransactionsByPeriod(transactions, period);
+  const activity = viewingDay ? transactions.filter((item) => getManilaDateKey(item.date) === selectedDate) : filterTransactionsByPeriod(transactions, period);
+  const recent = period === "today" ? transactions : activity;
   const income = groupAmountsByCurrency(activity.filter((item) => item.is_income && !isTransfer(item)), accounts);
   const expenses = groupAmountsByCurrency(activity.filter((item) => !item.is_income && !isTransfer(item)), accounts);
   const currencies = [...new Set(accounts.map((account) => account.currency || "PHP"))];
@@ -39,7 +30,9 @@ export default function HomePage({ accounts, transactions, transactionCounts, on
     amount: (income.find((item) => item.currency === currency)?.amount || 0) - (expenses.find((item) => item.currency === currency)?.amount || 0),
   }));
   const periodLabel = viewingDay ? formatDate(selectedDate) : periodDescriptions[period];
-  const todayLabel = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" }).format(new Date(`${viewingDay ? selectedDate : today}T00:00:00`));
+  const todayLabel = new Intl.DateTimeFormat(undefined, {
+    weekday: "long", month: "long", day: "numeric", timeZone: "Asia/Manila",
+  }).format(new Date(`${viewingDay ? selectedDate : today}T00:00:00+08:00`));
   function changePeriod(next) {
     setPeriod(next);
     onSelectDate?.("");
@@ -62,23 +55,16 @@ export default function HomePage({ accounts, transactions, transactionCounts, on
         <StatCard icon={ArrowUpRight} label={period === "today" ? "Today's expenses" : "Expenses"} note={periodLabel} tone="red" value={<CurrencySummary values={fillEmpty(expenses)} />} />
         <StatCard icon={ArrowDownLeft} label={period === "today" ? "Today's income" : "Income"} note={periodLabel} tone="green" value={<CurrencySummary values={fillEmpty(income)} />} />
         <StatCard icon={TrendingUp} label="Net cash flow" note="Income minus expenses" tone="blue" value={<CurrencySummary values={fillEmpty(net)} />} />
-        <StatCard icon={ReceiptText} label="Activity" note={`${periodLabel} · includes transfer entries`} tone="neutral" value={activity.length} />
       </section>
-      <section className="content-grid home-grid">
+      {planning}
+      <section className="home-recent">
         <article className="panel transactions-panel">
           <div className="panel-heading">
-            <div><h2>{periodLabel} activity</h2><p>Income, expenses and transfers, organized by day</p></div>
+            <div><h2>{period === "today" ? "Recent transactions" : periodLabel + " activity"}</h2><p>Income, expenses and transfers, organized by day</p></div>
             <button className="text-link" onClick={() => onNavigate("transactions", viewingDay ? selectedDate : "")} type="button">History →</button>
           </div>
-          <TransactionList accounts={accounts} limit={8} transactions={activity} groupByDay emptyMessage={`No activity ${viewingDay ? "on this day" : period === "today" ? "today" : "in this period"}`} />
-          {activity.length > 8 && <button className="panel-footer-link" onClick={() => onNavigate("transactions", viewingDay ? selectedDate : "")} type="button">Showing the latest 8 entries · Open history →</button>}
-        </article>
-        <article className="panel home-wallet-panel">
-          <div className="panel-heading">
-            <div><h2>Your wallet</h2><p>Balances stay hidden until you choose to view them.</p></div>
-            <button className="text-link" onClick={() => onNavigate("wallet")} type="button">Open wallet →</button>
-          </div>
-          <AccountList accounts={accounts} onCreate={onCreateAccount} onDelete={onDeleteAccount} onEdit={onEditAccount} transactionCounts={transactionCounts} hiddenBalances={hiddenBalances} onToggleBalance={toggleBalance} />
+          <TransactionList accounts={accounts} limit={8} transactions={recent} groupByDay emptyMessage={`No activity ${viewingDay ? "on this day" : period === "today" ? "yet" : "in this period"}`} />
+          {recent.length > 8 && <button className="panel-footer-link" onClick={() => onNavigate("transactions", viewingDay ? selectedDate : "")} type="button">Showing the latest 8 entries · Open history →</button>}
         </article>
       </section>
     </main>

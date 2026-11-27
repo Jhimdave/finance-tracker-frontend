@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, X } from "lucide-react";
-import { formatDate, getCalendarCells, toDateKey } from "../utils/finance.js";
+import { formatDate, getCalendarCells, getManilaDateKey, toDateKey } from "../utils/finance.js";
 
 const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const dateKey = (date) => toDateKey(date.getFullYear(), date.getMonth(), date.getDate());
@@ -18,9 +18,10 @@ export default function DatePicker({ label = "Date", value, onChange, transactio
   const monthLabel = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" }).format(month);
   const activity = new Map();
   transactions.forEach((item) => {
-    const flags = activity.get(item.date) || new Set();
+    const key = getManilaDateKey(item.date);
+    const flags = activity.get(key) || new Set();
     flags.add(item.category?.trim().toLowerCase() === "transfer" ? "transfer" : item.is_income ? "income" : "expense");
-    activity.set(item.date, flags);
+    activity.set(key, flags);
   });
 
   useEffect(() => {

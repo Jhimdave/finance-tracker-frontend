@@ -3,7 +3,8 @@ import { CalendarDays, ChartNoAxesCombined, CircleDollarSign, LayoutDashboard, W
 const navigation = [
   { id: "dashboard", label: "Home", icon: LayoutDashboard },
   { id: "wallet", label: "Wallet", icon: Wallet },
-  { id: "transactions", label: "History", icon: CalendarDays }
+  { id: "transactions", label: "History", icon: CalendarDays },
+  { id: "finance", label: "Plan", icon: ChartNoAxesCombined },
 ];
 
 export default function Sidebar({ activePage, onNavigate }) {

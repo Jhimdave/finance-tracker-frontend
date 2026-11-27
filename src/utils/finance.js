@@ -1,14 +1,64 @@
+const MANILA = "Asia/Manila";
+
+function manilaParts(date) {
+  return Object.fromEntries(new Intl.DateTimeFormat("en-US", {
+    timeZone: MANILA, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(date).filter(({ type }) => type !== "literal").map(({ type, value }) => [type, value]));
+}
+
+export function getManilaDateKey(value = new Date()) {
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const parts = manilaParts(date);
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+export function manilaDateTimeInput(value = new Date(), dateOverride = "") {
+  if (
+  typeof value === "string" &&
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)
+) {
+  return value;
+}
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const parts = manilaParts(date);
+  const dateKey = dateOverride || `${parts.year}-${parts.month}-${parts.day}`;
+  return `${dateKey}T${parts.hour}:${parts.minute}`;
+}
+
+export function manilaDateTimeToIso(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
+  if (!match) throw new Error("Choose a valid date and time.");
+  const [, year, month, day, hour, minute] = match;
+  const localAsUtc = Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute));
+  const projected = manilaParts(new Date(localAsUtc));
+  const projectedAsUtc = Date.UTC(
+    Number(projected.year), Number(projected.month) - 1, Number(projected.day),
+    Number(projected.hour), Number(projected.minute),
+  );
+  return new Date(localAsUtc - (projectedAsUtc - localAsUtc)).toISOString();
+}
+
 export function formatMoney(value, currency = "PHP") {
   const amount = Number(value);
+  const safeAmount = Number.isFinite(amount) ? amount : 0;
   const code = String(currency || "PHP").toUpperCase();
-  const formattedAmount = Number.isFinite(amount)
-    ? amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-    : "0.00";
+
+  const formattedAmount = safeAmount.toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 
   if (!/^[A-Z]{3}$/.test(code)) return `${code} ${formattedAmount}`;
 
   try {
-    return new Intl.NumberFormat(undefined, { style: "currency", currency: code }).format(amount);
+    return new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency: code,
+    }).format(safeAmount);
   } catch (error) {
     if (error instanceof RangeError) return `${code} ${formattedAmount}`;
     throw error;
@@ -17,9 +67,31 @@ export function formatMoney(value, currency = "PHP") {
 
 export function formatDate(dateValue) {
   if (!dateValue) return "Date unavailable";
-  const date = new Date(`${dateValue}T00:00:00`);
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(dateValue)
+    ? new Date(`${dateValue}T00:00:00+08:00`)
+    : new Date(dateValue);
   if (Number.isNaN(date.getTime())) return "Date unavailable";
-  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" }).format(date);
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short", day: "numeric", year: "numeric", timeZone: MANILA,
+  }).format(date);
+}
+
+export function formatDateTime(dateValue) {
+  if (!dateValue) return "Date unavailable";
+  const date = new Date(dateValue);
+  if (Number.isNaN(date.getTime())) return "Date unavailable";
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit",
+    timeZone: MANILA,
+  }).format(date);
+}
+
+export function formatTime(dateValue) {
+  const date = new Date(dateValue);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat(undefined, {
+    hour: "numeric", minute: "2-digit", timeZone: MANILA,
+  }).format(date);
 }
 
 export function isTransfer(transaction) {
@@ -27,9 +99,8 @@ export function isTransfer(transaction) {
 }
 
 export function getCurrentMonthTransactions(transactions) {
-  const now = new Date();
-  const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-  return transactions.filter((transaction) => String(transaction.date).startsWith(currentMonth));
+  const currentMonth = getManilaDateKey().slice(0, 7);
+  return transactions.filter((transaction) => getManilaDateKey(transaction.date).startsWith(currentMonth));
 }
 
 export function groupAmountsByCurrency(transactions, accounts) {
@@ -70,27 +141,47 @@ export function groupExpensesByCategory(transactions, accounts) {
 }
 
 export function sortTransactions(transactions) {
-  return [...transactions].sort((first, second) => String(second.date).localeCompare(String(first.date)) || Number(second.id) - Number(first.id));
+  return [...transactions].sort((first, second) => (
+    new Date(second.date).getTime() - new Date(first.date).getTime() || Number(second.id) - Number(first.id)
+  ));
 }
 
 export function getRecentDateKeys(now = new Date(), days = 7) {
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const today = getManilaDateKey(now);
+  const [year, month, day] = today.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
   return Array.from({ length: days }, (_, offset) => {
-    const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() - offset);
-    return toDateKey(date.getFullYear(), date.getMonth(), date.getDate());
+    const current = new Date(date);
+    current.setUTCDate(current.getUTCDate() - offset);
+    return toDateKey(current.getUTCFullYear(), current.getUTCMonth(), current.getUTCDate());
   });
 }
 
 export function getTransactionDayLabel(dateValue, now = new Date()) {
-  const today = toDateKey(now.getFullYear(), now.getMonth(), now.getDate());
-  if (dateValue === today) return "Today";
+  const today = getManilaDateKey(now);
+  const dateKey = getManilaDateKey(dateValue);
 
-  const yesterdayDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-  if (dateValue === toDateKey(yesterdayDate.getFullYear(), yesterdayDate.getMonth(), yesterdayDate.getDate())) return "Yesterday";
+  if (!dateKey) return "Date unavailable";
+  if (dateKey === today) return "Today";
 
-  const date = new Date(`${dateValue}T00:00:00`);
-  if (Number.isNaN(date.getTime())) return "Date unavailable";
-  return new Intl.DateTimeFormat(undefined, { weekday: "long", month: "short", day: "numeric" }).format(date);
+  const [year, month, day] = today.split("-").map(Number);
+  const yesterdayDate = new Date(Date.UTC(year, month - 1, day - 1));
+  const yesterday = toDateKey(
+    yesterdayDate.getUTCFullYear(),
+    yesterdayDate.getUTCMonth(),
+    yesterdayDate.getUTCDate()
+  );
+
+  if (dateKey === yesterday) return "Yesterday";
+
+  const date = new Date(`${dateKey}T00:00:00+08:00`);
+
+  return new Intl.DateTimeFormat(undefined, {
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+    timeZone: MANILA,
+  }).format(date);
 }
 
 export function getCalendarCells(year, month) {
@@ -108,7 +199,8 @@ export function getDailyExpenseTotals(transactions, accounts, currency) {
 
     const amount = Number(transaction.amount);
     if (!Number.isFinite(amount) || amount <= 0) continue;
-    totals.set(transaction.date, (totals.get(transaction.date) || 0) + amount);
+    const dateKey = getManilaDateKey(transaction.date);
+    totals.set(dateKey, (totals.get(dateKey) || 0) + amount);
   }
 
   return totals;
@@ -120,11 +212,15 @@ export function toDateKey(year, month, day) {
 
 export function filterTransactionsByPeriod(transactions, period, now = new Date()) {
   if (period === "all") return transactions;
-  const today = toDateKey(now.getFullYear(), now.getMonth(), now.getDate());
+  const today = getManilaDateKey(now);
+  const [year, month] = today.split("-").map(Number);
   const start = period === "week"
     ? getRecentDateKeys(now, 7).at(-1)
-    : period === "month" ? toDateKey(now.getFullYear(), now.getMonth(), 1) : today;
-  return transactions.filter(({ date }) => date >= start && date <= today);
+    : period === "month" ? toDateKey(year, month - 1, 1) : today;
+  return transactions.filter(({ date }) => {
+    const dateKey = getManilaDateKey(date);
+    return dateKey >= start && dateKey <= today;
+  });
 }
 
 export function groupActivityByCategory(transactions, accounts) {

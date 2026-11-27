@@ -19,6 +19,10 @@ import {
 import AccountDialog from "./components/AccountDialog.jsx";
 import AuthPage from "./pages/AuthPage.jsx";
 import ConfirmDialog from "./ui/ConfirmDialog.jsx";
+import FinancePage from "./pages/FinancePage.jsx";
+import { applyLedgerChange, upsert } from "./utils/ledgerCache.js";
+import DashboardPlan from "./components/DashboardPlan.jsx";
+import NotificationBell from "./components/NotificationBell.jsx";
 import HomePage from "./pages/HomePage.jsx";
 import HistoryPage from "./pages/HistoryPage.jsx";
 import QuickAddActions from "./components/QuickAddActions.jsx";
@@ -26,7 +30,7 @@ import Sidebar from "./components/Sidebar.jsx";
 import TopBar from "./components/TopBar.jsx";
 import TransactionDialog from "./components/TransactionDialog.jsx";
 import WalletPage from "./pages/WalletPage.jsx";
-import { getRecentDateKeys, isTransfer, sortTransactions } from "./utils/finance.js";
+import { getManilaDateKey, getRecentDateKeys, isTransfer, sortTransactions } from "./utils/finance.js";
 
 export default function App() {
   const [session, setSession] = useState(null);
@@ -37,11 +41,17 @@ export default function App() {
   const [accounts, setAccounts] = useState([]);
   const [transactions, setTransactions] = useState([]);
   const [activePage, setActivePage] = useState("dashboard");
+  const [warnings, setWarnings] = useState([]);
+  const [activityRequested, setActivityRequested] = useState(false);
+  const [planActivity, setPlanActivity] = useState(null);
+  const [planTarget, setPlanTarget] = useState(null);
+  const [spendingVersion, setSpendingVersion] = useState(0);
   const [search, setSearch] = useState("");
   const [selectedDate, setSelectedDate] = useState("");
   const [homeDate, setHomeDate] = useState("");
   const [hiddenBalances, setHiddenBalances] = useState(new Set());
   const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [retryCount, setRetryCount] = useState(0);
@@ -51,13 +61,8 @@ export default function App() {
   const pendingDeleteIds = useRef(new Set());
   const pendingDeleteSnapshots = useRef(new Map());
   const sessionVersion = useRef(0);
-  const deleteQueue = useRef(Promise.resolve());
-
-  useEffect(() => {
-  if (activePage === "wallet") {
-    setHiddenBalances(new Set(accounts.map((account) => account.id)));
-  }
-}, [activePage, accounts]);
+  const mutationQueue = useRef(Promise.resolve());
+  const cachedTransactionIds = useRef(new Set());
 
   useEffect(() => () => {
     sessionVersion.current += 1;
@@ -88,6 +93,7 @@ export default function App() {
     if (!session) return undefined;
     const controller = new AbortController();
     setLoading(true);
+    setLoadFailed(false);
     setError("");
 
     Promise.all([
@@ -101,9 +107,11 @@ export default function App() {
       }
       setUser(profile);
       setAccounts(accountData);
+      cachedTransactionIds.current = new Set(transactionData.map(({ id }) => id));
       setTransactions(sortTransactions(transactionData.filter((transaction) => !pendingDeleteIds.current.has(transaction.id))));
     }).catch((requestError) => {
       if (controller.signal.aborted || !session.active) return;
+      setLoadFailed(true);
       setError(requestError.message || "Could not load your finance data.");
     }).finally(() => {
       if (!controller.signal.aborted) setLoading(false);
@@ -121,7 +129,8 @@ export default function App() {
     const query = search.trim().toLowerCase();
     const recentDates = selectedDate ? null : new Set(getRecentDateKeys(new Date(), 49));
     return transactions.filter((transaction) => {
-      if (selectedDate ? transaction.date !== selectedDate : !recentDates.has(transaction.date)) return false;
+      const dateKey = getManilaDateKey(transaction.date);
+      if (selectedDate ? dateKey !== selectedDate : !recentDates.has(dateKey)) return false;
       if (!query) return true;
       const account = accounts.find((item) => item.id === transaction.account_id);
       return [
@@ -148,6 +157,7 @@ export default function App() {
   if (!session) return <AuthPage onAuthenticated={onAuthenticated} />;
 
   function onAuthenticated(payload) {
+    setLoading(true);
     setSession(createSession(payload, clearSession));
   }
 
@@ -157,6 +167,7 @@ export default function App() {
     setUser(null);
     setAccounts([]);
     setTransactions([]);
+    cachedTransactionIds.current.clear();
     setSearch("");
     setSelectedDate("");
     setHomeDate("");
@@ -165,9 +176,15 @@ export default function App() {
     pendingDeleteTimers.current.clear();
     pendingDeleteIds.current.clear();
     pendingDeleteSnapshots.current.clear();
-    deleteQueue.current = Promise.resolve();
+    mutationQueue.current = Promise.resolve();
+    setLoading(false);
+    setLoadFailed(false);
     setPendingDeletes([]);
     setActivePage("dashboard");
+    setPlanTarget(null);
+    setActivityRequested(false);
+    setPlanActivity(null);
+    setWarnings([]);
     setDialog(null);
     setError("");
     setNotice("");
@@ -186,6 +203,7 @@ export default function App() {
   }
 
   function openTransactionDialog(transaction = null, initialIsIncome = false, initialIsTransfer = false, initialDate) {
+    if (transaction?.managed) return;
     const contextDate = activePage === "dashboard" ? homeDate : activePage === "transactions" ? selectedDate : "";
     setDialog({ type: "transaction", transaction, initialIsIncome, initialIsTransfer, initialDate: initialDate || contextDate || undefined });
   }
@@ -195,29 +213,54 @@ export default function App() {
   }
 
   function notifySaved(message) {
-    if (!session.active) return;
     setDialog(null);
     setNotice(message);
-    setRetryCount((count) => count + 1);
   }
 
-  async function saveTransaction(payload, transactionId) {
-    if (transactionId) {
-      await updateTransaction(session, transactionId, payload);
-      notifySaved("Transaction updated.");
-    } else {
-      await createTransaction(session, payload);
-      notifySaved("Transaction added.");
-    }
+  function runMutation(request, apply) {
+    const version = sessionVersion.current;
+    const operation = mutationQueue.current.catch(() => {}).then(async () => {
+      if (!session.active || version !== sessionVersion.current) return;
+      const result = await request();
+      if (!session.active || version !== sessionVersion.current) return;
+      apply(result);
+      return result;
+    });
+    mutationQueue.current = operation;
+    return operation;
   }
 
-  async function saveTransfer(payload) {
-    await createTransfer(session, payload);
-    notifySaved("Transfer completed.");
+  function cacheLedgerChange(before, after, transferDestination) {
+    if (!before && cachedTransactionIds.current.has(after.id)) return;
+    if (after) cachedTransactionIds.current.add(after.id);
+    else cachedTransactionIds.current.delete(before.id);
+    setSpendingVersion((version) => version + 1);
+    setAccounts((current) => applyLedgerChange(current, before, after, transferDestination));
+    setTransactions((current) => sortTransactions(after
+      ? upsert(current, after)
+      : current.filter((item) => item.id !== before.id)));
+  }
+
+  function saveTransaction(payload, transactionId) {
+    const before = transactions.find((item) => item.id === transactionId);
+    return runMutation(
+      () => transactionId ? updateTransaction(session, transactionId, payload) : createTransaction(session, payload),
+      (saved) => {
+        cacheLedgerChange(before, saved);
+        notifySaved(transactionId ? "Transaction updated." : "Transaction added.");
+      },
+    );
+  }
+
+  function saveTransfer(payload) {
+    return runMutation(() => createTransfer(session, payload), ({ destination_transaction: saved }) => {
+      cacheLedgerChange(null, saved, payload.destination_account_id);
+      notifySaved("Transfer completed.");
+    });
   }
 
   function queueTransactionDelete(transaction) {
-    if (!session.active || isTransfer(transaction) || pendingDeleteIds.current.has(transaction.id)) return;
+    if (!session.active || isTransfer(transaction) || transaction.managed || pendingDeleteIds.current.has(transaction.id)) return;
     const requestVersion = sessionVersion.current;
 
     pendingDeleteIds.current.add(transaction.id);
@@ -231,24 +274,19 @@ export default function App() {
       setPendingDeletes((current) => current.map((item) => (
         item.transaction.id === transaction.id ? { ...item, committing: true } : item
       )));
-      deleteQueue.current = deleteQueue.current.catch(() => {}).then(async () => {
+      runMutation(() => deleteTransaction(session, transaction.id), () => {
+        pendingDeleteIds.current.delete(transaction.id);
+        pendingDeleteSnapshots.current.delete(transaction.id);
+        setPendingDeletes((current) => current.filter((item) => item.transaction.id !== transaction.id));
+        cacheLedgerChange(transaction, null);
+        setNotice("Transaction deleted.");
+      }).catch((deleteError) => {
         if (requestVersion !== sessionVersion.current) return;
-        try {
-          await deleteTransaction(session, transaction.id);
-          if (requestVersion !== sessionVersion.current) return;
-          pendingDeleteIds.current.delete(transaction.id);
-          pendingDeleteSnapshots.current.delete(transaction.id);
-          setPendingDeletes((current) => current.filter((item) => item.transaction.id !== transaction.id));
-          setNotice("Transaction deleted.");
-          setRetryCount((count) => count + 1);
-        } catch (deleteError) {
-          if (requestVersion !== sessionVersion.current) return;
-          pendingDeleteIds.current.delete(transaction.id);
-          pendingDeleteSnapshots.current.delete(transaction.id);
-          setPendingDeletes((current) => current.filter((item) => item.transaction.id !== transaction.id));
-          setTransactions((current) => sortTransactions(current.some((item) => item.id === transaction.id) ? current : [...current, transaction]));
-          setError(deleteError.message || "Could not delete this transaction.");
-        }
+        pendingDeleteIds.current.delete(transaction.id);
+        pendingDeleteSnapshots.current.delete(transaction.id);
+        setPendingDeletes((current) => current.filter((item) => item.transaction.id !== transaction.id));
+        setTransactions((current) => sortTransactions(upsert(current, transaction)));
+        setError(deleteError.message || "Could not delete this transaction.");
       });
     }, 5000);
     pendingDeleteTimers.current.set(transaction.id, timer);
@@ -268,23 +306,23 @@ export default function App() {
     setTransactions((current) => sortTransactions(current.some((item) => item.id === transactionId) ? current : [...current, transaction]));
   }
 
-  async function saveAccount(payload, accountId) {
-    if (accountId) {
-      await updateAccount(session, accountId, payload);
-      notifySaved("Account updated.");
-    } else {
-      await createAccount(session, payload);
-      notifySaved("Account created.");
-    }
+  function saveAccount(payload, accountId) {
+    return runMutation(
+      () => accountId ? updateAccount(session, accountId, payload) : createAccount(session, payload),
+      (saved) => {
+        setAccounts((current) => upsert(current, saved).sort((first, second) => first.id - second.id));
+        if (!accountId) setHiddenBalances((current) => new Set([...current, saved.id]));
+        notifySaved(accountId ? "Account updated." : "Account created.");
+      },
+    );
   }
 
   async function removeAccount(account) {
     if (transactionCounts[account.id] > 0) throw new Error("Remove the account's transactions before deleting it.");
-    const requestVersion = sessionVersion.current;
-    await deleteAccount(session, account.id);
-    if (requestVersion !== sessionVersion.current) return;
-    setAccounts((current) => current.filter((item) => item.id !== account.id));
-    notifySaved("Account deleted.");
+    return runMutation(() => deleteAccount(session, account.id), () => {
+      setAccounts((current) => current.filter((item) => item.id !== account.id));
+      notifySaved("Account deleted.");
+    });
   }
 
   function selectHistoryDate(date) {
@@ -310,7 +348,19 @@ export default function App() {
       setSelectedDate(date);
       setSearch("");
     }
+    if (page === "wallet" && activePage !== page) setHiddenBalances(new Set(accounts.map(({ id }) => id)));
+    if (page === "finance" && activePage !== page) window.scrollTo(0, 0);
     setActivePage(page);
+  }
+
+  function openPlanSection(section, recordId) {
+    if (section === "budgets") {
+      navigate("dashboard");
+      requestAnimationFrame(() => document.getElementById("home-weekly-budget")?.scrollIntoView({ block: "center" }));
+      return;
+    }
+    setPlanTarget({ section, recordId });
+    navigate("finance");
   }
 
   return (
@@ -320,6 +370,9 @@ export default function App() {
         <TopBar
           activePage={activePage}
           onLogout={logout}
+          notificationBell={<NotificationBell session={session} transactions={transactions} warnings={warnings} accounts={accounts} planData={planActivity}
+            onOpen={() => setActivityRequested(true)}
+            onPlan={openPlanSection} onHistory={(date) => navigate("transactions", date)} />}
           onSearch={setSearch}
           search={search}
           user={user}
@@ -328,7 +381,7 @@ export default function App() {
           <div className="error-banner" role="alert">
             <AlertCircle size={18} />
             <span>{error}</span>
-            <button className="text-link" disabled={loading} onClick={() => setRetryCount((count) => count + 1)} type="button"><RefreshCw size={14} /> Retry</button>
+            {loadFailed && <button className="text-link" disabled={loading} onClick={() => setRetryCount((count) => count + 1)} type="button"><RefreshCw size={14} /> Retry</button>}
           </div>
         )}
         {notice && (
@@ -337,21 +390,24 @@ export default function App() {
             <button aria-label="Dismiss notification" className="icon-button" onClick={() => setNotice("")} type="button"><X size={15} /></button>
           </div>
         )}
+        <div hidden={activePage !== "finance"}>
+          {!loading && !loadFailed && (
+            <FinancePage accounts={accounts} cacheLedgerChange={cacheLedgerChange} runMutation={runMutation}
+              session={session} transactions={[...transactions, ...pendingDeletes.map(({ transaction }) => transaction)]}
+              visible={activePage === "finance"} planTarget={planTarget} activityRequested={activityRequested}
+              onActivityData={setPlanActivity} onPlanChange={setSpendingVersion} onPlanNavigate={openPlanSection}
+              onHistory={(date) => navigate("transactions", date)} />
+          )}
+        </div>
+        {!loading && !loadFailed && <div hidden={activePage !== "dashboard"}>
+          <HomePage accounts={accounts} onNavigate={navigate} transactions={transactions}
+            selectedDate={homeDate} onSelectDate={setHomeDate}
+            onAddTransaction={(isIncome, date) => openTransactionDialog(null, isIncome, false, date)}
+            planning={<DashboardPlan session={session} spendingVersion={spendingVersion}
+              onPlan={openPlanSection} onWarnings={setWarnings} />} />
+        </div>}
         {loading && !accounts.length && !transactions.length ? (
           <div className="loading-state" role="status"><span className="loading-spinner" /> Loading your finances...</div>
-        ) : activePage === "dashboard" ? (
-          <HomePage
-            accounts={accounts}
-            onCreateAccount={() => openAccountDialog()}
-            onDeleteAccount={(account) => setDialog({ type: "delete-account", account })}
-            onEditAccount={(account) => openAccountDialog(account)}
-            onNavigate={navigate}
-            transactionCounts={transactionCounts}
-            transactions={transactions}
-            selectedDate={homeDate}
-            onSelectDate={setHomeDate}
-            onAddTransaction={(isIncome, date) => openTransactionDialog(null, isIncome, false, date)}
-          />
         ) : activePage === "transactions" ? (
           <HistoryPage
             accounts={accounts}
@@ -363,7 +419,7 @@ export default function App() {
             selectedDate={selectedDate}
             transactions={visibleTransactions}
           />
-        ) : (
+        ) : activePage === "wallet" ? (
           <WalletPage
             accounts={accounts}
             transactions={transactions}
@@ -376,7 +432,7 @@ export default function App() {
             onEditTransaction={openTransactionDialog}
             onDeleteTransaction={queueTransactionDelete}
           />
-        )}
+        ) : null}
       </div>
 
       {dialog?.type === "transaction" && (
@@ -410,12 +466,16 @@ export default function App() {
           title="Delete account"
         />
       )}
-      <QuickAddActions
+      {!loading && !loadFailed && <QuickAddActions
         onAddAccount={() => openAccountDialog()}
         onAddExpense={() => openTransactionDialog(null, false)}
         onAddIncome={() => openTransactionDialog(null, true)}
         onAddTransfer={() => openTransactionDialog(null, false, true)}
-      />
+        onPlanAction={(action) => {
+          setPlanTarget({ action });
+          navigate("finance");
+        }}
+      />}
       {pendingDeletes.length > 0 && (
         <div aria-live="polite" className="undo-stack">
           {pendingDeletes.map(({ transaction, committing }) => (

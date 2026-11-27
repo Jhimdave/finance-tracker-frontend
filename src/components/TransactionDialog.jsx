@@ -5,7 +5,7 @@ import { formatMoney } from "../utils/finance.js";
 import { getBalanceValidation } from "../utils/transactionValidation.js";
 import DialogShell from "../ui/DialogShell.jsx";
 import AccountSelect from "../ui/AccountSelect.jsx";
-import DatePicker from "../ui/DatePicker.jsx";
+import { manilaDateTimeInput, manilaDateTimeToIso } from "../utils/finance.js";
 
 const EXPENSE_CATEGORIES = ["Food", "Transportation", "Housing", "Utilities", "Healthcare", "Entertainment", "Shopping", "Education", "Travel", "Other"];
 const INCOME_CATEGORIES = ["Salary", "Freelance", "Business", "Investment", "Gift", "Other"];
@@ -27,11 +27,6 @@ const CATEGORY_COLORS = {
   Gift: "#e7a1d2",
 };
 
-function todayKey() {
-  const today = new Date();
-  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-}
-
 export default function TransactionDialog({ transaction, accounts, initialIsIncome = false, initialIsTransfer = false, initialDate, onSave, onTransfer, onClose, onCreateAccount }) {
   const initialIncome = transaction?.is_income ?? initialIsIncome;
   const initialAccountId = String(transaction?.account_id ?? accounts[0]?.id ?? "");
@@ -43,7 +38,7 @@ export default function TransactionDialog({ transaction, accounts, initialIsInco
     amount: transaction?.amount ?? "",
     category: transaction?.category?.trim() || (initialIncome ? "Salary" : "Food"),
     description: transaction?.description ?? "",
-    date: transaction?.date ?? initialDate ?? todayKey(),
+    date: transaction ? manilaDateTimeInput(transaction.date) : manilaDateTimeInput(new Date(), initialDate),
     is_income: initialIncome,
   }));
   const [isTransfer, setIsTransfer] = useState(initialIsTransfer && !transaction);
@@ -81,7 +76,7 @@ export default function TransactionDialog({ transaction, accounts, initialIsInco
           destination_account_id: Number(form.destination_account_id),
           amount: String(form.amount),
           description: `Transfer from ${selectedAccount.account_name} to ${destination.account_name}`.slice(0, 160),
-          date: form.date,
+          date: manilaDateTimeToIso(form.date),
         });
       } else {
         await onSave({
@@ -89,7 +84,7 @@ export default function TransactionDialog({ transaction, accounts, initialIsInco
           amount: String(form.amount),
           category: form.category.trim(),
           description: form.description.trim(),
-          date: form.date,
+          date: manilaDateTimeToIso(form.date),
           is_income: form.is_income,
         });
       }
@@ -183,7 +178,7 @@ export default function TransactionDialog({ transaction, accounts, initialIsInco
                 <button className="text-link" onClick={() => onCreateAccount(selectedAccount?.currency)} type="button">Add account</button>
               </div>
             )}
-            <DatePicker value={form.date} onChange={(date) => setForm((current) => ({ ...current, date }))} />
+            <label className="field transaction-date-field"><span>Date and time (Manila)</span><input className="form-control" name="date" onChange={updateField} required type="datetime-local" value={form.date} /></label>
           </>
         ) : (
           <>
@@ -219,7 +214,7 @@ export default function TransactionDialog({ transaction, accounts, initialIsInco
             </fieldset>
             <div className="form-row transaction-meta-row">
               <AccountSelect label="Account" accounts={accounts} name="account_id" onChange={updateField} value={form.account_id} />
-              <DatePicker value={form.date} onChange={(date) => setForm((current) => ({ ...current, date }))} />
+              <label className="field transaction-date-field"><span>Date and time (Manila)</span><input className="form-control" name="date" onChange={updateField} required type="datetime-local" value={form.date} /></label>
             </div>
           </>
         )}

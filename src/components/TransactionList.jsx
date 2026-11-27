@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { Pencil, ReceiptText, Trash2 } from "lucide-react";
-import { formatDate, formatMoney, getTransactionDayLabel, isTransfer } from "../utils/finance.js";
+import { formatDate, formatDateTime, formatMoney, formatTime, getManilaDateKey, getTransactionDayLabel, isTransfer } from "../utils/finance.js";
 import { getCategoryIcon } from "../utils/categoryIcons.js";
 
 function TransactionRows({ transactions, accounts, limit, onEdit, onDelete }) {
@@ -28,11 +28,11 @@ function TransactionRows({ transactions, accounts, limit, onEdit, onDelete }) {
                   </div>
                 </td>
                 <td className="muted-cell">{accountNames.get(transaction.account_id) || "Account"}</td>
-                <td className="muted-cell">{formatDate(transaction.date)}</td>
+                <td className="muted-cell"><time dateTime={transaction.date}>{formatDateTime(transaction.date)}</time></td>
                 <td className={`transaction-amount ${transfer ? "transfer" : income ? "positive" : ""}`}>{transfer ? formatMoney(transaction.amount, account?.currency) : `${income ? "+" : "−"}${formatMoney(transaction.amount, account?.currency)}`}</td>
                 {showActions && <td className="row-actions">
-                  {!transfer && onEdit && <button aria-label={`Edit ${title}`} className="icon-button row-action" onClick={() => onEdit(transaction)} title="Edit transaction" type="button"><Pencil size={15} /></button>}
-                  {!transfer && onDelete && <button aria-label={`Delete ${title}`} className="icon-button row-action delete-action" onClick={() => onDelete(transaction)} title="Delete transaction" type="button"><Trash2 size={15} /></button>}
+                  {!transfer && !transaction.managed && onEdit && <button aria-label={`Edit ${title}`} className="icon-button row-action" onClick={() => onEdit(transaction)} title="Edit transaction" type="button"><Pencil size={15} /></button>}
+                  {!transfer && !transaction.managed && onDelete && <button aria-label={`Delete ${title}`} className="icon-button row-action delete-action" onClick={() => onDelete(transaction)} title="Delete transaction" type="button"><Trash2 size={15} /></button>}
                 </td>}
               </tr>
             );
@@ -62,7 +62,7 @@ function HistoryTransaction({ transaction, account, onEdit, onDelete }) {
     const deltaX = touch.clientX - touchStart.current.x;
     const deltaY = touch.clientY - touchStart.current.y;
     touchStart.current = null;
-    if (!transfer && onDelete && deltaX < -70 && Math.abs(deltaX) > Math.abs(deltaY) * 1.25) onDelete(transaction);
+    if (!transfer && !transaction.managed && onDelete && deltaX < -70 && Math.abs(deltaX) > Math.abs(deltaY) * 1.25) onDelete(transaction);
   }
 
   return (
@@ -70,13 +70,13 @@ function HistoryTransaction({ transaction, account, onEdit, onDelete }) {
       <span className={`transaction-type-icon ${transfer ? "transfer" : income ? "income" : "expense"}`}><CategoryIcon size={16} /></span>
       <div className="history-transaction-main">
         <strong>{title}</strong>
-        <span>{transfer ? (transaction.is_income ? "Transfer in" : "Transfer out") : income ? "Income" : "Expense"} · {transaction.category || "Uncategorized"} · {account?.account_name || "Account"}</span>
+        <span>{transfer ? "Transfer" : income ? "Income" : "Expense"} · {transaction.category || "Uncategorized"} · {account?.account_name || "Account"} · {formatTime(transaction.date)}</span>
       </div>
       <div className="history-transaction-end">
         <strong className={`transaction-amount ${transfer ? "transfer" : income ? "positive" : ""}`}>{transfer ? formatMoney(transaction.amount, account?.currency) : `${income ? "+" : "−"}${formatMoney(transaction.amount, account?.currency)}`}</strong>
         {(onEdit || onDelete) && <div className="history-row-actions">
-          {!transfer && onEdit && <button aria-label={`Edit ${title}`} className="icon-button row-action" onClick={() => onEdit(transaction)} title="Edit transaction" type="button"><Pencil size={15} /></button>}
-          {!transfer && onDelete && <button aria-label={`Delete ${title}`} className="icon-button row-action delete-action" onClick={() => onDelete(transaction)} title="Delete transaction" type="button"><Trash2 size={15} /></button>}
+          {!transfer && !transaction.managed && onEdit && <button aria-label={`Edit ${title}`} className="icon-button row-action" onClick={() => onEdit(transaction)} title="Edit transaction" type="button"><Pencil size={15} /></button>}
+          {!transfer && !transaction.managed && onDelete && <button aria-label={`Delete ${title}`} className="icon-button row-action delete-action" onClick={() => onDelete(transaction)} title="Delete transaction" type="button"><Trash2 size={15} /></button>}
         </div>}
       </div>
     </article>
@@ -87,9 +87,10 @@ function GroupedHistory({ transactions, accounts, onEdit, onDelete, emptyMessage
   const accountById = new Map(accounts.map((account) => [account.id, account]));
   const groups = new Map();
   for (const transaction of transactions) {
-    const group = groups.get(transaction.date) || [];
+    const dateKey = getManilaDateKey(transaction.date);
+    const group = groups.get(dateKey) || [];
     group.push(transaction);
-    groups.set(transaction.date, group);
+    groups.set(dateKey, group);
   }
 
   return (

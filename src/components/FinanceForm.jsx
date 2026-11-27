@@ -1,0 +1,87 @@
+import FinanceField from "../ui/FinanceField.jsx";
+import DialogShell from "../ui/DialogShell.jsx";
+import { useRef, useState } from "react";
+import { cents, decimal } from "../utils/ledgerCache.js";
+
+function paymentTotal(fields, read) {
+  return decimal(fields.reduce((sum, field) => {
+    try {
+      return sum + cents(read(field));
+    } catch {
+      return sum;
+    }
+  }, 0n));
+}
+
+export default function FinanceForm({ title, fields, onClose, submit, amountDisplay }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const attempt = useRef({});
+  const amountField = fields.find(({ name }) => name === amountDisplay?.field);
+  const [amountText, setAmountText] = useState(amountField?.value ?? "");
+  const [currency, setCurrency] = useState(amountDisplay?.currency);
+  const [total, setTotal] = useState(() => paymentTotal(
+    amountDisplay?.sum ?? [], (name) => fields.find((field) => field.name === name)?.value,
+  ));
+
+  function updateAmount(event) {
+    const { name, value } = event.target;
+    if (name === "currency") setCurrency(value.toUpperCase());
+    if (!amountDisplay?.sum?.includes(name)) return;
+    const draft = new FormData(event.currentTarget);
+    setTotal(paymentTotal(amountDisplay.sum, (field) => draft.get(field)));
+  }
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(event.currentTarget));
+    const missing = fields.find((field) => field.required !== false && !data[field.name]);
+    if (missing) {
+      setError(`Choose a value for ${missing.label.toLowerCase()}.`);
+      return;
+    }
+    const signature = JSON.stringify(data);
+    if (attempt.current.signature !== signature) {
+      attempt.current = { signature, key: globalThis.crypto.randomUUID() };
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await submit(data, attempt.current.key);
+      onClose();
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <DialogShell title={title} className="plan-form-dialog" onClose={onClose} dismissible={!busy}>
+    <form className="dialog-form finance-form" onSubmit={handleSubmit} onChange={updateAmount}>
+      {amountDisplay && <div className="plan-entry-amount">
+        <label htmlFor="plan-entry-amount">{amountDisplay.label}</label>
+        <div className="transaction-amount-input">
+          <span>{currency}</span>
+          <span className="transaction-amount-value" style={{ "--amount-length": Math.max(String(amountField ? amountText : total).length, 4) }}>
+            {amountField ? <input id="plan-entry-amount" name={amountField.name} type={amountField.type}
+              inputMode="decimal" min={amountField.min} max={amountField.max} step={amountField.step}
+              placeholder="0.00" required={amountField.required !== false} disabled={busy} value={amountText}
+              onChange={(event) => setAmountText(event.target.value)} />
+              : <output id="plan-entry-amount" aria-live="polite">{total}</output>}
+          </span>
+        </div>
+      </div>}
+      <fieldset disabled={busy}>
+        {fields.filter((field) => field !== amountField).map((field) => <FinanceField key={field.name} {...field}
+          onAccountChange={(account) => { if (account?.currency) setCurrency(account.currency); }} />)}
+      </fieldset>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="finance-actions">
+        <button className="button button-primary" type="submit" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
+        <button className="button" type="button" disabled={busy} onClick={onClose}>Cancel</button>
+      </div>
+    </form>
+    </DialogShell>
+  );
+}

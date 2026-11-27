@@ -1,28 +1,36 @@
-import { useEffect } from "react";
+import { useEffect, useId, useRef } from "react";
 import { X } from "lucide-react";
 
 export default function DialogShell({ title, description, onClose, children, className = "", dismissible = true }) {
+  const panel = useRef(null);
+  const id = useId();
   useEffect(() => {
-    function handleKeyDown(event) {
-      if (event.key === "Escape" && dismissible) onClose();
-    }
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, dismissible]);
+    const element = panel.current;
+    element.showModal();
+    return () => element.close();
+  }, []);
 
   return (
-    <div className="dialog-backdrop" onMouseDown={(event) => event.target === event.currentTarget && dismissible && onClose()}>
-      <section aria-describedby="dialog-description" aria-labelledby="dialog-title" aria-modal="true" className={`dialog-panel ${className}`} role="dialog">
-        <header className="dialog-header">
-          <div>
-            <h2 id="dialog-title">{title}</h2>
-            <p id="dialog-description">{description}</p>
-          </div>
-          <button aria-label="Close dialog" className="icon-button" disabled={!dismissible} onClick={onClose} type="button"><X size={18} /></button>
-        </header>
-        {children}
-      </section>
-    </div>
+    <dialog aria-describedby={description ? `${id}-description` : undefined} aria-labelledby={`${id}-title`}
+      className={`dialog-panel ledgerly-modal ${className}`} ref={panel}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (dismissible) onClose();
+      }}
+      onClick={(event) => {
+        if (!dismissible || event.target !== event.currentTarget) return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < rect.left || event.clientX > rect.right ||
+            event.clientY < rect.top || event.clientY > rect.bottom) onClose();
+      }}>
+      <header className="dialog-header">
+        <div>
+          <h2 id={`${id}-title`}>{title}</h2>
+          {description && <p id={`${id}-description`}>{description}</p>}
+        </div>
+        <button aria-label="Close dialog" className="icon-button" disabled={!dismissible} onClick={onClose} type="button"><X size={18} /></button>
+      </header>
+      {children}
+    </dialog>
   );
 }

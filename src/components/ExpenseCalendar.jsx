@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, CalendarDays } from "lucide-react";
-import { formatMoney, getCalendarCells, getDailyExpenseTotals, toDateKey } from "../utils/finance.js";
+import { formatMoney, getCalendarCells, getDailyExpenseTotals, getManilaDateKey, toDateKey } from "../utils/finance.js";
 
 const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export default function ExpenseCalendar({ accounts, transactions, selectedDate, onSelectDate }) {
   const [month, setMonth] = useState(() => {
-    const now = selectedDate ? new Date(`${selectedDate}T00:00:00`) : new Date();
-    return new Date(now.getFullYear(), now.getMonth(), 1);
+    const [year, month] = (selectedDate || getManilaDateKey()).split("-").map(Number);
+    return new Date(year, month - 1, 1);
   });
   const currencies = useMemo(() => [...new Set(accounts.map((account) => account.currency || "PHP"))].sort(), [accounts]);
   const [currency, setCurrency] = useState(currencies[0] || "PHP");
@@ -21,8 +21,7 @@ export default function ExpenseCalendar({ accounts, transactions, selectedDate, 
   const days = getCalendarCells(year, monthIndex);
   const dailyTotals = getDailyExpenseTotals(transactions, accounts, currency);
   const monthLabel = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" }).format(month);
-  const today = new Date();
-  const todayKey = toDateKey(today.getFullYear(), today.getMonth(), today.getDate());
+  const todayKey = getManilaDateKey();
   const hasExpenses = [...dailyTotals.keys()].some((key) => key.startsWith(toDateKey(year, monthIndex, 1).slice(0, 7)));
 
   function moveMonth(offset) {
