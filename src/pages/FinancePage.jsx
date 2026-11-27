@@ -16,15 +16,15 @@ const paths = {
 };
 const PREVIEW_LIMIT = 3;
 const text = (name, label, options = {}) => ({ name, label, ...options });
-const money = (name, label, value = "", required = true) => text(name, label, {
-  type: "number", min: "0", max: "9999999999.99", step: "0.01", value, required,
+const money = (name, label, value = "", required = true, placeholder = "0.00") => text(name, label, {
+  type: "number", min: "0", max: "9999999999.99", step: "0.01", value, required, placeholder,
 });
 const dateField = (name, label, value = "", required = false) => text(name, label, { type: "date", value, required });
 const dateTimeField = (name, label, value = "", required = false) => text(name, label, {
   type: "datetime-local", value: value ? manilaDateTimeInput(value) : "", required,
 });
-const choice = (name, label, items, value, required = true) => text(name, label, {
-  options: items.map((item) => Array.isArray(item) ? item : [item, humanize(item)]), value, required,
+const choice = (name, label, items, value, required = true, options = {}) => text(name, label, {
+  options: items.map((item) => Array.isArray(item) ? item : [item, humanize(item)]), value, required, ...options,
 });
 const humanize = (value) => String(value).replaceAll("_", " ").replace(/^./, (character) => character.toUpperCase());
 const amount = (value, currency) => formatMoney(decimal(value), currency);
@@ -640,58 +640,6 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
           </section>;
         })}
       </section>
-
-      <section id="plan-loans" className="plan-section" aria-labelledby="plan-loans-title">
-        <SectionHeader id="plan-loans-title" icon={HandCoins} title="Money lent"
-          description="Track who owes you, how much, and when repayment is due.">
-          <button className="plan-primary" type="button" disabled={!accounts.length || busy}
-            onClick={loanForm}><Plus size={16} aria-hidden="true" /> Lend money</button>
-        </SectionHeader>
-        {!accounts.length && <EmptyState icon={Landmark}>Add an account before lending money.</EmptyState>}
-        {data.loans.length === 0 && accounts.length > 0 && (
-          <EmptyState icon={HandCoins}>No money lent yet. Record a loan to track repayment here.</EmptyState>
-        )}
-        {data.loans.length > 0 && <div className="plan-rows">
-          {data.loans.map((loan) => {
-            const state = loanPaymentState[loan.id] ?? {};
-            const payments = data.loanPayments.filter((payment) => payment.loan_id === loan.id)
-              .sort((a, b) => b.id - a.id);
-            return <article id={`loans-${loan.id}`} className="plan-row" key={loan.id}>
-              <div className="plan-row-main">
-                <span className="plan-row-icon tone-amber"><HandCoins size={16} aria-hidden="true" /></span>
-                <div className="plan-row-text">
-                  <h3>{loan.borrower_name}</h3>
-                  <small>{accountName(loan.account_id)} · Lent {formatDateTime(loan.lent_on)} · Due {formatDate(loan.due_on)}</small>
-                </div>
-                <div className="plan-row-end">
-                  <strong>{formatMoney(loan.remaining_principal, loan.currency)}</strong>
-                  <small>of {formatMoney(loan.original_principal, loan.currency)}</small>
-                </div>
-              </div>
-              <div className="plan-row-actions">
-                {badge(loanStatus(loan))}
-                {loan.status !== "paid" && <button type="button" disabled={busy}
-                  title="Marking paid updates history only; your account balance is unchanged."
-                  onClick={() => markLoanPaid(loan)}><Check size={14} aria-hidden="true" /> Mark paid</button>}
-              </div>
-              <details className="plan-loan-history">
-                <summary>Repayment history{payments.length ? ` (${payments.length})` : ""}</summary>
-                {state.loading && <p role="status">Loading repayment history…</p>}
-                {state.error && <p>Repayment history is unavailable. <button className="text-link" type="button"
-                  onClick={() => setLoanPaymentLoadIds([loan.id])}>Retry</button></p>}
-                {!state.loading && !state.error && !payments.length && <p>No repayments recorded yet.</p>}
-                {payments.map((payment) => <div className="plan-loan-payment" key={payment.id}>
-                  <strong>{formatMoney(payment.amount, loan.currency)}</strong>
-                  <span>{formatDateTime(payment.paid_on)}</span>
-                </div>)}
-              </details>
-            </article>;
-          })}
-        </div>}
-        {data.loans.some((loan) => loan.status !== "paid") && (
-          <p className="plan-note">Marking paid updates history only; your account balance is unchanged.</p>
-        )}
-      </section>
       <section id="plan-debts" className="plan-section" aria-labelledby="plan-debts-title">
         <SectionHeader id="plan-debts-title" icon={CreditCard} title="Debts"
           description="Balances, interest and payment history for what you owe.">
@@ -792,6 +740,59 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
         </article>;
         })}</div>}
       </section>
+      <section id="plan-loans" className="plan-section" aria-labelledby="plan-loans-title">
+        <SectionHeader id="plan-loans-title" icon={HandCoins} title="Money lent"
+          description="Track who owes you, how much, and when repayment is due.">
+          <button className="plan-primary" type="button" disabled={!accounts.length || busy}
+            onClick={loanForm}><Plus size={16} aria-hidden="true" /> Lend money</button>
+        </SectionHeader>
+        {!accounts.length && <EmptyState icon={Landmark}>Add an account before lending money.</EmptyState>}
+        {data.loans.length === 0 && accounts.length > 0 && (
+          <EmptyState icon={HandCoins}>No money lent yet. Record a loan to track repayment here.</EmptyState>
+        )}
+        {data.loans.length > 0 && <div className="plan-rows">
+          {data.loans.map((loan) => {
+            const state = loanPaymentState[loan.id] ?? {};
+            const payments = data.loanPayments.filter((payment) => payment.loan_id === loan.id)
+              .sort((a, b) => b.id - a.id);
+            return <article id={`loans-${loan.id}`} className="plan-row" key={loan.id}>
+              <div className="plan-row-main">
+                <span className="plan-row-icon tone-amber"><HandCoins size={16} aria-hidden="true" /></span>
+                <div className="plan-row-text">
+                  <h3>{loan.borrower_name}</h3>
+                  <small>{accountName(loan.account_id)} · Lent {formatDateTime(loan.lent_on)} · Due {formatDate(loan.due_on)}</small>
+                </div>
+                <div className="plan-row-end">
+                  <strong>{formatMoney(loan.remaining_principal, loan.currency)}</strong>
+                  <small>of {formatMoney(loan.original_principal, loan.currency)}</small>
+                </div>
+              </div>
+              <div className="plan-row-actions">
+                {badge(loanStatus(loan))}
+                {loan.status !== "paid" && <button type="button" disabled={busy}
+                  title="Marking paid updates history only; your account balance is unchanged."
+                  onClick={() => markLoanPaid(loan)}><Check size={14} aria-hidden="true" /> Mark paid</button>}
+              </div>
+              <details className="plan-loan-history">
+                <summary>Repayment history{payments.length ? ` (${payments.length})` : ""}</summary>
+                {state.loading && <p role="status">Loading repayment history…</p>}
+                {state.error && <p>Repayment history is unavailable. <button className="text-link" type="button"
+                  onClick={() => setLoanPaymentLoadIds([loan.id])}>Retry</button></p>}
+                {!state.loading && !state.error && !payments.length && <p>No repayments recorded yet.</p>}
+                {payments.map((payment) => <div className="plan-loan-payment" key={payment.id}>
+                  <strong>{formatMoney(payment.amount, loan.currency)}</strong>
+                  <span>{formatDateTime(payment.paid_on)}</span>
+                </div>)}
+              </details>
+            </article>;
+          })}
+        </div>}
+        {data.loans.some((loan) => loan.status !== "paid") && (
+          <p className="plan-note">Marking paid updates history only; your account balance is unchanged.</p>
+        )}
+      </section>
+      
+      
       <section id="plan-upcoming" className="plan-section plan-obligations" aria-labelledby="plan-upcoming-title">
         <SectionHeader id="plan-upcoming-title" icon={CalendarDays} title="Upcoming and overdue"
           description="Your next payments, earliest first.">

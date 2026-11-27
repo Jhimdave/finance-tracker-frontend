@@ -1096,19 +1096,27 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .account-select-options.is-floating { color: var(--text); color-scheme: dark; position: fixed; inset: auto; box-sizing: border-box; display: none; }
 .account-select-options.is-floating:popover-open { display: grid; }
 .account-select-options.is-inline { position: static; margin-top: 4px; }
-.plan-entry-amount { display: grid; justify-items: center; gap: .35rem; padding-block: .35rem .75rem; }
-.plan-entry-amount > label { color: var(--muted); text-align: center; }
-.plan-entry-amount .transaction-amount-input { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); width: 100%; align-items: center; gap: .35rem; }
-.plan-entry-amount .transaction-amount-input > span:first-child { justify-self: end; }
-.plan-entry-amount .transaction-amount-value { width: clamp(6rem, calc(1.35rem * var(--amount-length)), min(16rem, 56vw)); text-align: center; }
+.plan-entry-amount { display: grid; justify-items: center; gap: .35rem; padding: .75rem 1rem .65rem; border: 1px solid #2b2c32; border-radius: 14px; background: #16171a; transition: border-color 150ms ease, background 150ms ease, box-shadow 150ms ease; }
+.plan-entry-amount.is-editable { cursor: text; }
+.plan-entry-amount.is-editable:focus-within { border-color: #9b5054; background: #18191d; box-shadow: 0 0 0 3px rgba(239, 92, 98, 0.1); }
+.plan-entry-amount > :is(label, span) { color: #9ea0a9; font-size: .75rem; font-weight: 600; letter-spacing: .02em; text-align: center; }
+.plan-entry-amount .transaction-amount-input { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); width: 100%; align-items: center; gap: .45rem; }
+.plan-entry-amount .transaction-amount-input > span:first-child { justify-self: end; font-size: .875rem; font-weight: 700; letter-spacing: .04em; color: var(--red); }
+.plan-entry-amount .transaction-amount-value { width: clamp(5.5rem, calc(1.45rem * var(--amount-length)), min(17rem, 58vw)); text-align: center; }
 .plan-entry-amount input, .plan-entry-amount output {
-  display: grid; place-items: center; min-height: 3.5rem; font-weight: 650;
-  font-size: clamp(1.1rem, calc(130cqi / var(--amount-length)), 2.625rem); font-variant-numeric: tabular-nums;
+  min-height: 3.35rem; font-weight: 700; color: #f4f4f6;
+  font-size: clamp(1.35rem, calc(130cqi / var(--amount-length)), 2.625rem); font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em; line-height: 1.15;
 }
-.plan-form-dialog .finance-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
-.plan-form-dialog .finance-actions button { min-height: 44px; padding-inline: 1rem; }
+.plan-entry-amount input { display: block; padding: 4px 2px; caret-color: var(--red); cursor: text; text-align: center; }
+.plan-entry-amount output { display: grid; place-items: center; }
+.plan-form-dialog .finance-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .625rem; padding-top: .35rem; }
+.plan-form-dialog .finance-actions button { min-height: 46px; padding-inline: 1.15rem; border-radius: 10px; font-size: .84375rem; font-weight: 600; }
 .plan-form-dialog .finance-actions button:not(.button-primary) {
-  background: var(--panel-soft); padding-inline: .8rem; border: 1px solid #383a40; border-radius: .5rem;
+  background: #222328; color: #d5d6dc; padding-inline: 1rem; border: 1px solid #383a40; border-radius: 10px;
+}
+.plan-form-dialog .finance-actions button:not(.button-primary):hover:not(:disabled) {
+  background: #2a2b31; border-color: #4b4d55;
 }
 
 
