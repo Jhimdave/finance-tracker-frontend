@@ -244,6 +244,7 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .transaction-type-icon.expense { background: rgba(239, 92, 98, 0.1); color: #ef797e; }
 .transaction-type-icon.transfer { background: rgba(131, 174, 247, 0.12); color: var(--blue); }
 .transaction-type-icon.borrowed { background: rgba(131, 174, 247, 0.12); color: var(--blue); }
+.transaction-type-icon.lent { background: rgba(230, 184, 106, 0.12); color: #e6b86a; }
 .transaction-title-text { display: grid; max-width: 155px; gap: 4px; overflow: hidden; }
 .transaction-title-text strong { overflow: hidden; color: #e0e0e2; font-size: 10px; font-weight: 600; text-overflow: ellipsis; }
 .transaction-title-text span, .muted-cell { color: #808188; font-size: 9px; }
@@ -1087,6 +1088,7 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .compact-activity-link .activity-overdue, .compact-activity-link .activity-expense { color: #ff969b; }
 .compact-activity-link .activity-income { color: var(--green); }
 .compact-activity-link .activity-borrowed { color: var(--blue); }
+.compact-activity-link .activity-lent { color: #e6b86a; }
 @media (max-width: 600px) {
   .compact-notifications { width: 100%; }
   .compact-activity-link { font-size: .8rem; gap: .35rem; }
@@ -1140,6 +1142,32 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .plan-debt-actions { padding-top: .3rem; }
 .plan-history-alert { padding: .6rem .8rem; border: 1px solid #663c40; border-radius: .65rem; background: #271b1e; color: #ffc6c8; }
 .plan-history-alert p { flex: 1 1 14rem; }
+.plan-loan-section { display: grid; gap: .8rem; min-width: 0; }
+.plan-loan-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.plan-loan-section-heading > div { display: grid; gap: .25rem; min-width: 0; }
+.plan-loan-section-heading p { color: #aaaeb7; line-height: 1.5; }
+.plan-loan-section-heading .plan-primary { min-height: 44px; flex: 0 0 auto; }
+.plan-loan-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: .8rem; }
+.plan-loan-card { display: grid; gap: .8rem; min-width: 0; padding: 1rem; border: 1px solid var(--line); border-radius: .85rem; background: var(--panel); }
+.plan-loan-heading, .plan-loan-person, .plan-loan-actions { display: flex; align-items: center; justify-content: space-between; gap: .65rem; }
+.plan-loan-person { justify-content: flex-start; min-width: 0; }
+.plan-loan-person > div { min-width: 0; }
+.plan-loan-person h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-loan-person small, .plan-loan-amount > span, .plan-loan-actions > small, .plan-loan-history > p,
+.plan-loan-payment > span { color: #aaaeb7; font-size: .8125rem; }
+.plan-loan-icon { display: grid; width: 40px; height: 40px; flex: 0 0 auto; place-items: center; border-radius: .7rem; color: #e6b86a; background: rgba(230, 184, 106, .12); }
+.plan-loan-amount { display: flex; align-items: end; justify-content: space-between; gap: .7rem; padding: .8rem 0; border-block: 1px solid var(--line); }
+.plan-loan-amount > div { display: grid; gap: .15rem; }
+.plan-loan-amount > div > span { color: #aaaeb7; font-size: .8125rem; }
+.plan-loan-amount strong { font-size: clamp(1.25rem, 3vw, 1.7rem); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.plan-loan-actions { justify-content: flex-start; flex-wrap: wrap; }
+.plan-loan-actions > small { flex: 1 1 12rem; }
+.plan-loan-actions .plan-primary { min-height: 44px; }
+.plan-loan-paid { display: inline-flex; align-items: center; gap: .35rem; min-height: 44px; color: #9ae6be; font-weight: 600; }
+.plan-loan-history { border-top: 1px solid var(--line); padding-top: .55rem; }
+.plan-loan-history summary { min-height: 44px; display: flex; align-items: center; color: #dddde1; cursor: pointer; }
+.plan-loan-payment { display: flex; align-items: center; justify-content: space-between; gap: .7rem; padding: .55rem 0; border-top: 1px solid var(--line); }
+.plan-loan-payment strong { font-variant-numeric: tabular-nums; }
 .quick-add-item:focus-visible { outline-offset: -2px; background: #28292d; }
 
 @media (max-width: 850px) {
@@ -1152,6 +1180,11 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   .plan-section { padding-inline: .75rem; }
   .plan-debt-actions { gap: .375rem; }
   .plan-history-alert button { width: 100%; }
+  .plan-loan-section-heading { align-items: flex-start; flex-direction: column; }
+  .plan-loan-section-heading .plan-primary { width: 100%; justify-content: center; }
+  .plan-loan-card { padding: .85rem; }
+  .plan-loan-actions { align-items: stretch; flex-direction: column; }
+  .plan-loan-actions .plan-primary { justify-content: center; }
 }
 
 
@@ -1170,3 +1203,123 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   min-height: 4.25rem;
   font-size: clamp(1.25rem, calc(150cqi / var(--amount-length)), 3.5rem);
 }
+
+/* ===== Finance plan: flat list layout (paste at the very END of style.css) ===== */
+.plan-workspace { gap: .75rem; max-width: none; padding: .9rem clamp(.5rem, 2vw, 1.5rem) 5rem; }
+.plan-workspace button:not(.plan-form-dialog *) { min-height: 30px; padding: .25rem .6rem; border-radius: .45rem; font-size: .75rem; }
+.plan-workspace button svg { flex: 0 0 auto; }
+.plan-workspace button.plan-primary, .plan-workspace button.plan-ghost { justify-content: center; gap: .3rem; }
+.plan-workspace button.plan-ghost { display: inline-flex; align-items: center; background: transparent; }
+.plan-workspace summary:focus-visible { outline: 2px solid #f08083; outline-offset: 2px; }
+
+/* One panel per section, no cards inside */
+.plan-workspace .plan-section { gap: .35rem; align-content: start; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: 11px; background: var(--panel); }
+.plan-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.plan-header-icon, .plan-header-text p { display: none; }
+.plan-header-text { min-width: 0; }
+.plan-workspace .plan-header-text h2 { font-size: .9rem; }
+.plan-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.plan-workspace .plan-header-actions button.plan-view-all { border-color: transparent; background: transparent; color: #f17b80; }
+
+/* Summary: a single strip divided by lines */
+.plan-summary { gap: .35rem; }
+.plan-workspace .plan-summary > h2 { font-size: .9rem; }
+.plan-summary .plan-currency { gap: .25rem; }
+.plan-workspace .plan-currency > h3 { font-size: .7rem; }
+.plan-workspace .plan-summary .plan-metrics { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1px; overflow: hidden; border: 1px solid var(--line); border-radius: 11px; background: var(--line); }
+.plan-workspace .plan-summary .plan-metric { gap: .2rem; padding: .6rem .8rem; border: 0; border-radius: 0; background: var(--panel); }
+.plan-workspace .plan-metric > div { font-size: .72rem; color: var(--muted); }
+.plan-metric-icon { display: inline-flex; }
+.plan-workspace .plan-metric strong { font-size: clamp(1.05rem, 1.7vw, 1.3rem); }
+.plan-workspace .plan-metric small { display: none; }
+.plan-metric.tone-red svg { color: var(--red); }
+.plan-metric.tone-green svg { color: var(--green); }
+.plan-metric.tone-blue svg { color: var(--blue); }
+.plan-metric.tone-amber svg { color: #e6b86a; }
+
+/* Rows */
+.plan-rows { display: grid; }
+.plan-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1rem; align-items: center; padding: .5rem 0; }
+.plan-row + .plan-row { border-top: 1px solid var(--line); }
+.plan-row-main { display: flex; align-items: center; gap: .7rem; min-width: 0; }
+.plan-row-icon { display: grid; width: 32px; height: 32px; flex: 0 0 auto; place-items: center; border-radius: 9px; }
+.plan-row-icon.tone-amber { color: #e6b86a; background: rgba(230, 184, 106, .12); }
+.plan-row-icon.tone-blue { color: var(--blue); background: rgba(131, 174, 247, .12); }
+.plan-row-text { flex: 1; min-width: 0; }
+.plan-workspace .plan-row-text h3 { font-size: .85rem; }
+.plan-row small { color: var(--muted); font-size: .7rem; }
+.plan-row-end { display: grid; justify-items: end; text-align: right; font-variant-numeric: tabular-nums; }
+.plan-row-end strong { font-size: .95rem; }
+.plan-row-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .35rem; min-width: 17rem; }
+.plan-workspace .plan-row-actions button.plan-debt-icon { width: 30px; min-width: 30px; height: 30px; padding: 0; }
+.plan-debt-icon[aria-expanded="true"] svg { transform: rotate(180deg); }
+.plan-row > :is(details, .plan-row-details) { grid-column: 1 / -1; margin-left: calc(32px + .7rem); }
+.plan-row-details { display: grid; gap: .4rem; padding-top: .4rem; }
+.plan-row-details .finance-details { max-width: 24rem; gap: .2rem; font-size: .75rem; }
+.plan-workspace .plan-row summary { display: list-item; min-height: 0; padding: .25rem 0; color: var(--muted); font-size: .72rem; cursor: pointer; }
+.plan-row > .plan-loan-history { padding-top: 0; border-top: 0; }
+.plan-row details > :is(p, div) { font-size: .75rem; }
+.plan-workspace .plan-note { color: var(--subtle); font-size: .68rem; }
+.plan-loan-payment { display: flex; justify-content: space-between; gap: .7rem; max-width: 24rem; padding: .2rem 0; }
+
+/* Status badges and progress */
+.plan-workspace .plan-status { margin: 0; padding: .05rem .45rem; border-radius: 999px; font-size: .65rem; font-weight: 600; white-space: nowrap; }
+.plan-status:is(.is-paused, .is-skipped, .is-cancelled, .is-archived) { color: #b7b8be; background: #292a2e; }
+.plan-badges { display: flex; flex-wrap: wrap; gap: .3rem; }
+.plan-progress { display: grid; gap: .15rem; max-width: 24rem; }
+.plan-progress small { color: var(--muted); font-size: .7rem; }
+.plan-workspace .plan-progress progress { width: 100%; height: .3rem; overflow: hidden; border: 0; border-radius: 999px; appearance: none; background: #2b2c30; }
+.plan-progress progress::-webkit-progress-bar { background: #2b2c30; }
+.plan-progress progress::-webkit-progress-value { background: var(--green); }
+.plan-progress progress::-moz-progress-bar { background: var(--green); }
+
+/* Upcoming */
+.plan-workspace .plan-due-list li button { gap: .7rem; padding: .45rem 0; border: 0; border-radius: 0; background: transparent; font-size: .85rem; }
+.plan-workspace .plan-due-list small { font-size: .7rem; }
+.plan-due-list .plan-date-tile { display: grid; width: 32px; height: 32px; flex: 0 0 auto; place-content: center; text-align: center; border-radius: 9px; background: #25262a; line-height: 1.05; }
+.plan-date-tile small { text-transform: uppercase; }
+.plan-date-tile strong { font-size: .8rem; }
+.plan-due-list .plan-date-tile.is-overdue { color: #ffb4b7; background: var(--red-soft); }
+.plan-due-name { flex: 1; }
+.plan-due-amount { display: grid; justify-items: end; gap: .1rem; text-align: right; }
+.plan-due-chevron { flex: 0 0 auto; color: var(--subtle); }
+
+/* Recurring and scheduled: same full-width rows */
+.plan-workspace .plan-section-grid { grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+.plan-line-list .plan-compact-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .2rem 1rem; align-items: center; padding: .5rem 0; }
+.plan-row-heading { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; min-width: 0; }
+.plan-workspace .plan-row-heading h3 { font-size: .85rem; }
+.plan-workspace .plan-row-heading p { color: var(--muted); font-size: .7rem; }
+.plan-line-list .plan-compact-card > .finance-actions { grid-column: 2; grid-row: 1 / span 2; justify-content: flex-end; }
+.plan-line-list .finance-details { display: flex; flex-wrap: wrap; gap: .2rem 1rem; font-size: .72rem; }
+.plan-line-list .finance-details > div { gap: .3rem; }
+.plan-occurrence-history { grid-column: 1 / -1; font-size: .75rem; }
+.plan-workspace .compact-activity-link { min-height: 36px; padding: .3rem 0; font-size: .8rem; }
+
+.plan-workspace .plan-empty { padding: .3rem 0; border: 0; color: var(--muted); font-size: .75rem; }
+.plan-empty svg { display: none; }
+.plan-loading { display: flex; align-items: center; justify-content: center; gap: .6rem; padding: 3rem 1rem; color: var(--muted); }
+
+@media (max-width: 1100px) {
+  .plan-workspace .plan-summary .plan-metrics { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .plan-workspace .plan-summary .plan-metric { grid-column: span 2; }
+  .plan-workspace .plan-summary .plan-metric:nth-last-child(-n+2) { grid-column: span 3; }
+}
+@media (max-width: 700px) {
+  .plan-workspace .plan-summary .plan-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .plan-workspace .plan-summary .plan-metric:nth-child(n) { grid-column: auto; }
+  .plan-workspace .plan-summary .plan-metric:nth-child(n):last-child { grid-column: 1 / -1; }
+  .plan-workspace .plan-section { padding: .65rem .7rem; }
+  .plan-row, .plan-line-list .plan-compact-card { grid-template-columns: minmax(0, 1fr); row-gap: .35rem; }
+  .plan-row-actions { justify-content: flex-start; min-width: 0; margin-left: calc(32px + .7rem); }
+  .plan-line-list .plan-compact-card > .finance-actions { grid-column: 1; grid-row: auto; justify-content: flex-start; }
+  .plan-due-chevron { display: none; }
+}
+@media (pointer: coarse) {
+  .plan-workspace button:not(.plan-form-dialog *) { min-height: 38px; }
+  .plan-workspace .plan-row-actions button.plan-debt-icon { width: 38px; min-width: 38px; height: 38px; }
+  .plan-workspace .plan-row summary { padding: .55rem 0; }
+}
+.plan-debt-toggle { width: min(100%, 220px); justify-self: auto; }
+.plan-debt-toggle button { min-height: 38px; }
+.plan-form-dialog .plan-debt-toggle { justify-self: center; }

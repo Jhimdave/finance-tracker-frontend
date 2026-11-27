@@ -102,6 +102,14 @@ export function isBorrowedFunds(transaction) {
   return transaction.category?.trim().toLowerCase() === "borrowed funds" && Boolean(transaction.is_income);
 }
 
+export function isLentFunds(transaction) {
+  return transaction?.category?.trim().toLowerCase() === "lent funds" && !transaction.is_income;
+}
+
+export function isDebtPayment(transaction) {
+  return transaction?.category?.trim().toLowerCase() === "debt payment" && !transaction.is_income;
+}
+
 export function isOrdinaryIncome(transaction) {
   return Boolean(transaction.is_income) && !isTransfer(transaction) && !isBorrowedFunds(transaction);
 }
@@ -130,7 +138,7 @@ export function groupExpensesByCategory(transactions, accounts) {
   const groups = new Map();
 
   for (const transaction of transactions) {
-    if (transaction.is_income || isTransfer(transaction)) continue;
+    if (transaction.is_income || isTransfer(transaction) || isLentFunds(transaction) || isDebtPayment(transaction)) continue;
 
     const currency = accountCurrencies.get(transaction.account_id) || "PHP";
     const category = transaction.category?.trim() || "Uncategorized";
@@ -203,7 +211,8 @@ export function getDailyExpenseTotals(transactions, accounts, currency) {
   const totals = new Map();
 
   for (const transaction of transactions) {
-    if (transaction.is_income || isTransfer(transaction) || accountCurrencies.get(transaction.account_id) !== currency) continue;
+    if (transaction.is_income || isTransfer(transaction) || isLentFunds(transaction) || isDebtPayment(transaction)
+      || accountCurrencies.get(transaction.account_id) !== currency) continue;
 
     const amount = Number(transaction.amount);
     if (!Number.isFinite(amount) || amount <= 0) continue;
@@ -239,7 +248,9 @@ export function groupActivityByCategory(transactions, accounts) {
     if (!Number.isFinite(amount)) continue;
     const type = isTransfer(transaction)
       ? (transaction.is_income ? "transfer-in" : "transfer-out")
-      : isBorrowedFunds(transaction) ? "borrowed" : transaction.is_income ? "income" : "expense";
+      : isBorrowedFunds(transaction) ? "borrowed" : isLentFunds(transaction) ? "lent"
+        : isDebtPayment(transaction) ? "debt-payment"
+        : transaction.is_income ? "income" : "expense";
     const currency = currencies.get(transaction.account_id) || "PHP";
     const category = transaction.category?.trim() || "Uncategorized";
     const key = JSON.stringify([currency, type, category]);

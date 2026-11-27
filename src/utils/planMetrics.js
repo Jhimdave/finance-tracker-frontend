@@ -1,5 +1,5 @@
 import { cents } from "./ledgerCache.js";
-import { isBorrowedFunds } from "./finance.js";
+import { isBorrowedFunds, isDebtPayment, isLentFunds } from "./finance.js";
 
 export function ledgerTotals(rows, accounts, payments, debts = [], matches = () => true) {
   const accountsById = new Map(accounts.map((account) => [account.id, account]));
@@ -13,7 +13,7 @@ export function ledgerTotals(rows, accounts, payments, debts = [], matches = () 
     };
     const amount = cents(transaction.amount);
     if (transaction.is_income && !isBorrowedFunds(transaction)) total.income += amount;
-    else {
+    else if (!isLentFunds(transaction) && !isDebtPayment(transaction)) {
       total.expenses += amount;
       total.spending += amount;
     }

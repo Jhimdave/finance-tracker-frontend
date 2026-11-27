@@ -30,7 +30,7 @@ import Sidebar from "./components/Sidebar.jsx";
 import TopBar from "./components/TopBar.jsx";
 import TransactionDialog from "./components/TransactionDialog.jsx";
 import WalletPage from "./pages/WalletPage.jsx";
-import { getManilaDateKey, getRecentDateKeys, isBorrowedFunds, isTransfer, sortTransactions } from "./utils/finance.js";
+import { getManilaDateKey, getRecentDateKeys, isBorrowedFunds, isDebtPayment, isLentFunds, isTransfer, sortTransactions } from "./utils/finance.js";
 
 export default function App() {
   const [session, setSession] = useState(null);
@@ -204,7 +204,7 @@ export default function App() {
   }
 
   function openTransactionDialog(transaction = null, initialIsIncome = false, initialIsTransfer = false, initialDate) {
-    if (transaction?.managed) return;
+    if (transaction?.managed || isDebtPayment(transaction || {})) return;
     const contextDate = activePage === "dashboard" ? homeDate : activePage === "transactions" ? selectedDate : "";
     setDialog({ type: "transaction", transaction, initialIsIncome, initialIsTransfer, initialDate: initialDate || contextDate || undefined });
   }
@@ -248,7 +248,7 @@ export default function App() {
       () => transactionId ? updateTransaction(session, transactionId, payload) : createTransaction(session, payload),
       (saved) => {
         cacheLedgerChange(before, saved);
-        if (before && isBorrowedFunds(before) && before.account_id !== saved.account_id) {
+        if (before && ((isBorrowedFunds(before) && before.account_id !== saved.account_id) || isLentFunds(before))) {
           setPlanVersion((version) => version + 1);
         }
         notifySaved(transactionId ? "Transaction updated." : "Transaction added.");
@@ -264,7 +264,8 @@ export default function App() {
   }
 
   function queueTransactionDelete(transaction) {
-    if (!session.active || isTransfer(transaction) || transaction.managed || pendingDeleteIds.current.has(transaction.id)) return;
+    if (!session.active || isTransfer(transaction) || transaction.managed || isLentFunds(transaction)
+      || isDebtPayment(transaction) || pendingDeleteIds.current.has(transaction.id)) return;
     const requestVersion = sessionVersion.current;
 
     pendingDeleteIds.current.add(transaction.id);

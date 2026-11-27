@@ -22,6 +22,7 @@ test("plan totals keep debt payments separate from account expenses", () => {
   const totals = ledgerTotals([
     { id: 1, account_id: 1, is_income: true, category: "Transfer", amount: "150.00" },
     { id: 3, account_id: 1, is_income: false, category: "Food", amount: "1.01", date: "2027-01-31T12:00:00Z" },
+    { id: 4, account_id: 1, is_income: false, category: "Lent Funds", amount: "50.00", date: "2027-01-31T12:00:00Z" },
   ], [{ id: 1, currency: "PHP" }], [
     { debt_id: 9, paid_on: "2027-01-31T12:00:00Z", principal_paid: "5.50", interest_paid: "4.75", fees_paid: "0.25" },
   ], [{ id: 9, currency: "PHP" }], (row) => row.date.startsWith("2027-01-31")).get("PHP");

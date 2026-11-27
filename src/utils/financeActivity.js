@@ -1,11 +1,13 @@
 import { cents, decimal } from "./ledgerCache.js";
-import { formatMoney, getManilaDateKey, isBorrowedFunds } from "./finance.js";
+import { formatMoney, getManilaDateKey, isBorrowedFunds, isDebtPayment, isLentFunds } from "./finance.js";
 
 export function buildFinanceActivity({ accounts, transactions, planData, reminders = [], onPlan, onHistory }) {
   const currencies = new Map(accounts.map(({ id, currency }) => [id, currency]));
   const debts = new Map((planData?.debts ?? []).map((debt) => [debt.id, debt]));
+  const loans = new Map((planData?.loans ?? []).map((loan) => [loan.id, loan]));
   const occurrences = new Map((planData?.occurrences ?? []).map((entry) => [entry.id, entry]));
   const payments = planData?.payments ?? [];
+  const debtPaymentTransactionIds = new Set(payments.map(({ transaction_id }) => transaction_id).filter(Boolean));
   const completedBy = new Map();
   for (const payment of payments) {
     if (cents(payment.principal_paid) <= 0n) continue;
@@ -26,6 +28,19 @@ export function buildFinanceActivity({ accounts, transactions, planData, reminde
       key: `debt-${debt.id}`, timestamp: debt.created_at, date: debt.created_at, label: debt.creditor_name, status: "Debt added",
       value: formatMoney(debt.original_principal, debt.currency), go: () => onPlan("debts", debt.id),
     })),
+    ...Array.from(loans.values()).map((loan) => ({
+      key: `loan-${loan.id}`, timestamp: loan.lent_on, date: loan.lent_on, label: loan.borrower_name, status: "Money lent",
+      value: formatMoney(loan.original_principal, loan.currency), tone: "lent", go: () => onPlan("loans", loan.id),
+    })),
+    ...(planData?.loanPayments ?? []).flatMap((payment) => {
+      const loan = loans.get(payment.loan_id);
+      if (!loan) return [];
+      return [{
+        key: `loan-payment-${payment.id}`, date: payment.paid_on, sort: payment.created_at,
+        label: loan.borrower_name, status: "Repayment recorded", tone: "lent",
+        value: formatMoney(payment.amount, loan.currency), go: () => onPlan("loans", loan.id),
+      }];
+    }),
     ...payments.flatMap((payment) => {
       const debt = debts.get(payment.debt_id);
       if (!debt) return [];
@@ -43,11 +58,12 @@ export function buildFinanceActivity({ accounts, transactions, planData, reminde
         }] : []),
       ];
     }),
-    ...transactions.map((entry) => ({
+    ...transactions.filter((entry) => !isDebtPayment(entry) || !debtPaymentTransactionIds.has(entry.id)).map((entry) => ({
       key: `transaction-${entry.id}`, date: entry.date, rank: entry.id, label: entry.description || entry.category,
-      status: isBorrowedFunds(entry) ? "Borrowed funds" : entry.category,
+      status: isBorrowedFunds(entry) ? "Borrowed funds" : isLentFunds(entry) ? "Money lent" : entry.category,
       value: formatMoney(entry.amount, currencies.get(entry.account_id)),
-      tone: isBorrowedFunds(entry) ? "borrowed" : entry.category?.trim().toLowerCase() === "transfer" ? undefined : entry.is_income ? "income" : "expense",
+      tone: isBorrowedFunds(entry) ? "borrowed" : isLentFunds(entry) ? "lent"
+        : entry.category?.trim().toLowerCase() === "transfer" ? undefined : entry.is_income ? "income" : "expense",
       go: () => onHistory(getManilaDateKey(entry.date)),
     })),
   ].sort((a, b) => String(b.sort || b.date || "").localeCompare(String(a.sort || a.date || "")) || (b.rank ?? 0) - (a.rank ?? 0));

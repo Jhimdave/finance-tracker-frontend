@@ -13,7 +13,7 @@ function paymentTotal(fields, read) {
   }, 0n));
 }
 
-export default function FinanceForm({ title, fields, onClose, submit, amountDisplay }) {
+export default function FinanceForm({ title, fields, onClose, submit, amountDisplay, note, modeToggle }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const attempt = useRef({});
@@ -59,6 +59,12 @@ export default function FinanceForm({ title, fields, onClose, submit, amountDisp
   return (
     <DialogShell title={title} className="plan-form-dialog" onClose={onClose} dismissible={!busy}>
     <form className="dialog-form finance-form" onSubmit={handleSubmit} onChange={updateAmount}>
+      {modeToggle && <div aria-label="Debt action" className="transaction-type-toggle plan-debt-toggle" role="group">
+        {modeToggle.options.map(({ value, label }) => <button key={value} type="button"
+          className={modeToggle.value === value ? "selected" : ""}
+          aria-pressed={modeToggle.value === value} onClick={() => modeToggle.onSelect(value)}>{label}</button>)}
+      </div>}
+      {note && <p className="form-hint">{note}</p>}
       {amountDisplay && <div className="plan-entry-amount">
         <label htmlFor="plan-entry-amount">{amountDisplay.label}</label>
         <div className="transaction-amount-input">

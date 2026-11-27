@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { Pencil, ReceiptText, Trash2 } from "lucide-react";
-import { formatDate, formatDateTime, formatMoney, formatTime, getManilaDateKey, getTransactionDayLabel, isBorrowedFunds, isTransfer } from "../utils/finance.js";
+import { formatDate, formatDateTime, formatMoney, formatTime, getManilaDateKey, getTransactionDayLabel, isBorrowedFunds, isDebtPayment, isLentFunds, isTransfer } from "../utils/finance.js";
 import { getCategoryIcon } from "../utils/categoryIcons.js";
 
 function TransactionRows({ transactions, accounts, limit, onEdit, onDelete }) {
@@ -16,10 +16,12 @@ function TransactionRows({ transactions, accounts, limit, onEdit, onDelete }) {
           {shown.map((transaction) => {
             const transfer = isTransfer(transaction);
             const borrowed = isBorrowedFunds(transaction);
+            const debtPayment = isDebtPayment(transaction);
+            const lent = isLentFunds(transaction);
             const income = Boolean(transaction.is_income) && !transfer;
             const managed = Boolean(transaction.managed);
-            const editable = !transfer && !managed;
-            const deletable = !transfer && !managed;
+            const editable = !transfer && !managed && !debtPayment;
+            const deletable = !transfer && !managed && !lent && !debtPayment;
             const account = accounts.find((item) => item.id === transaction.account_id);
             const title = transaction.description?.trim() || transaction.category || "Transaction";
             const CategoryIcon = getCategoryIcon(transaction.category);
@@ -27,7 +29,7 @@ function TransactionRows({ transactions, accounts, limit, onEdit, onDelete }) {
               <tr key={transaction.id}>
                 <td>
                   <div className="transaction-title-cell">
-                    <span className={`transaction-type-icon ${transfer ? "transfer" : borrowed ? "borrowed" : income ? "income" : "expense"}`}><CategoryIcon size={16} /></span>
+                    <span className={`transaction-type-icon ${transfer ? "transfer" : borrowed ? "borrowed" : lent ? "lent" : income ? "income" : "expense"}`}><CategoryIcon size={16} /></span>
                     <span className="transaction-title-text"><strong>{title}</strong><span>{transaction.category || "Uncategorized"}</span></span>
                   </div>
                 </td>
@@ -52,10 +54,12 @@ function HistoryTransaction({ transaction, account, onEdit, onDelete }) {
   const touchStart = useRef(null);
   const transfer = isTransfer(transaction);
   const borrowed = isBorrowedFunds(transaction);
+  const debtPayment = isDebtPayment(transaction);
+  const lent = isLentFunds(transaction);
   const income = Boolean(transaction.is_income) && !transfer;
   const managed = Boolean(transaction.managed);
-  const editable = !transfer && !managed;
-  const deletable = !transfer && !managed;
+  const editable = !transfer && !managed && !debtPayment;
+  const deletable = !transfer && !managed && !lent && !debtPayment;
   const title = transaction.description?.trim() || transaction.category || "Transaction";
   const CategoryIcon = getCategoryIcon(transaction.category);
 
@@ -70,15 +74,15 @@ function HistoryTransaction({ transaction, account, onEdit, onDelete }) {
     const deltaX = touch.clientX - touchStart.current.x;
     const deltaY = touch.clientY - touchStart.current.y;
     touchStart.current = null;
-    if (!transfer && !transaction.managed && onDelete && deltaX < -70 && Math.abs(deltaX) > Math.abs(deltaY) * 1.25) onDelete(transaction);
+    if (!transfer && !lent && !debtPayment && !transaction.managed && onDelete && deltaX < -70 && Math.abs(deltaX) > Math.abs(deltaY) * 1.25) onDelete(transaction);
   }
 
   return (
     <article className="history-transaction-row" onTouchCancel={() => { touchStart.current = null; }} onTouchEnd={handleTouchEnd} onTouchStart={handleTouchStart}>
-      <span className={`transaction-type-icon ${transfer ? "transfer" : borrowed ? "borrowed" : income ? "income" : "expense"}`}><CategoryIcon size={16} /></span>
+      <span className={`transaction-type-icon ${transfer ? "transfer" : borrowed ? "borrowed" : lent ? "lent" : income ? "income" : "expense"}`}><CategoryIcon size={16} /></span>
       <div className="history-transaction-main">
         <strong>{title}</strong>
-        <span>{transfer ? "Transfer" : borrowed ? "Borrowed funds" : income ? "Income" : "Expense"} · {transaction.category || "Uncategorized"} · {account?.account_name || "Account"} · {formatTime(transaction.date)}</span>
+        <span>{transfer ? "Transfer" : borrowed ? "Borrowed funds" : lent ? "Money lent" : income ? "Income" : "Expense"} · {transaction.category || "Uncategorized"} · {account?.account_name || "Account"} · {formatTime(transaction.date)}</span>
       </div>
       <div className="history-transaction-end">
         <strong className={`transaction-amount ${transfer ? "transfer" : borrowed ? "borrowed" : income ? "positive" : ""}`}>{transfer ? formatMoney(transaction.amount, account?.currency) : `${income ? "+" : "−"}${formatMoney(transaction.amount, account?.currency)}`}</strong>

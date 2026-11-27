@@ -3,6 +3,7 @@ import {
   Briefcase,
   Building2,
   Car,
+  CreditCard,
   Film,
   Gift,
   GraduationCap,
@@ -19,6 +20,7 @@ import {
 
 const icons = {
   transfer: ArrowLeftRight,
+  "debt payment": CreditCard,
   food: Utensils,
   groceries: Utensils,
   dining: Utensils,

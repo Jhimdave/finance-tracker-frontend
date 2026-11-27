@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Check } from "lucide-react";
 import { getCategoryIcon } from "../utils/categoryIcons.js";
-import { formatMoney, isBorrowedFunds } from "../utils/finance.js";
+import { formatMoney, isBorrowedFunds, isLentFunds } from "../utils/finance.js";
 import { getBalanceValidation } from "../utils/transactionValidation.js";
 import DialogShell from "../ui/DialogShell.jsx";
 import AccountSelect from "../ui/AccountSelect.jsx";
@@ -29,6 +29,7 @@ const CATEGORY_COLORS = {
 
 export default function TransactionDialog({ transaction, accounts, initialIsIncome = false, initialIsTransfer = false, initialDate, onSave, onTransfer, onClose, onCreateAccount }) {
   const borrowedFunds = isBorrowedFunds(transaction || {});
+  const lentFunds = isLentFunds(transaction || {});
   const initialIncome = transaction?.is_income ?? initialIsIncome;
   const initialAccountId = String(transaction?.account_id ?? accounts[0]?.id ?? "");
   const transactionCurrency = accounts.find((account) => String(account.id) === initialAccountId)?.currency;
@@ -142,13 +143,14 @@ export default function TransactionDialog({ transaction, accounts, initialIsInco
     <DialogShell
       description={borrowedFunds
         ? "Amount changes adjust the account balance only. Debt principal will not change."
+        : lentFunds ? "Moving this entry also moves its loan. Account changes do not change the loan principal or repayment history."
         : transaction ? "Update the details of this transaction." : isTransfer ? "Move money between accounts in the same currency." : "Record income or an expense in an account."}
       onClose={onClose}
       className="transaction-dialog"
-      title={borrowedFunds ? "Edit borrowed funds" : transaction ? "Edit transaction" : isTransfer ? "New transfer" : "New transaction"}
+      title={borrowedFunds ? "Edit borrowed funds" : lentFunds ? "Edit money lent" : transaction ? "Edit transaction" : isTransfer ? "New transfer" : "New transaction"}
     >
       <form className={`dialog-form transaction-form ${isTransfer ? "is-transfer" : form.is_income ? "is-income" : "is-expense"}`} onSubmit={handleSubmit}>
-        {!borrowedFunds && <div aria-label="Transaction type" className={`transaction-type-toggle${transaction ? "" : " has-transfer"}`} role="group">
+        {!borrowedFunds && !lentFunds && <div aria-label="Transaction type" className={`transaction-type-toggle${transaction ? "" : " has-transfer"}`} role="group">
           {(transaction ? ["expense", "income"] : ["expense", "income", "transfer"]).map((type) => (
             <button
               aria-pressed={selectedType === type}
@@ -193,7 +195,9 @@ export default function TransactionDialog({ transaction, accounts, initialIsInco
               <span>Note</span>
               <input className="form-control" maxLength="150" name="description" onChange={updateField} placeholder="What was this for?" required value={form.description} />
             </label>
-            {borrowedFunds ? <p className="form-hint">Moving this entry also moves its debt to the selected account. Amount changes adjust the account balance only.</p> : <fieldset className="transaction-category-field">
+            {borrowedFunds ? <p className="form-hint">Moving this entry also moves its debt to the selected account. Amount changes adjust the account balance only.</p>
+              : lentFunds ? <p className="form-hint">Moving this entry also moves its loan to the selected account. Amount changes adjust the account balance only.</p>
+                : <fieldset className="transaction-category-field">
               <legend>Category</legend>
               <div className="transaction-category-grid">
                 {categories.map((category) => {

@@ -1,4 +1,7 @@
-import { CalendarDays, CircleDollarSign, CreditCard, Eye, Pencil, Wallet } from "lucide-react";
+import {
+  Activity, Archive, ArchiveRestore, CalendarClock, CalendarDays, Check, ChevronDown, ChevronRight, CircleDollarSign,
+  CreditCard, HandCoins, History, Landmark, Pencil, Percent, Plus, RefreshCw, Repeat, Wallet,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, financeRequest, getFinanceCollection } from "../api/client.js";
 import FinanceActivityList from "../components/FinanceActivityList.jsx";
@@ -9,7 +12,7 @@ import { cents, decimal, upsert } from "../utils/ledgerCache.js";
 import { ledgerTotals } from "../utils/planMetrics.js";
 
 const paths = {
-  debts: "/debts/", rules: "/recurring-rules", occurrences: "/payment-occurrences",
+  debts: "/debts/", loans: "/loans-receivable/", rules: "/recurring-rules", occurrences: "/payment-occurrences",
 };
 const PREVIEW_LIMIT = 3;
 const text = (name, label, options = {}) => ({ name, label, ...options });
@@ -26,6 +29,12 @@ const choice = (name, label, items, value, required = true) => text(name, label,
 const humanize = (value) => String(value).replaceAll("_", " ").replace(/^./, (character) => character.toUpperCase());
 const amount = (value, currency) => formatMoney(decimal(value), currency);
 const maxZero = (value) => value < 0n ? 0n : value;
+const percentRepaid = (original, remaining) => {
+  const total = cents(original);
+  return total > 0n ? Number((maxZero(total - cents(remaining)) * 100n) / total) : 0;
+};
+const monthLabel = (dateKey) => new Date(`${dateKey}T00:00:00Z`)
+  .toLocaleDateString("en-PH", { month: "short", timeZone: "UTC" });
 
 function Details({ rows }) {
   return <dl className="finance-details">{rows.map(([label, value]) => (
@@ -33,8 +42,33 @@ function Details({ rows }) {
   ))}</dl>;
 }
 
-function Card({ title, subtitle, children, id, compact = false }) {
-  return <article id={id} className={compact ? "finance-card plan-compact-card" : "finance-card"}><h3>{title}</h3>{subtitle && <p>{subtitle}</p>}{children}</article>;
+function Progress({ value, label }) {
+  return <div className="plan-progress">
+    <progress max="100" value={value} aria-label={label} />
+    <small>{value}% repaid</small>
+  </div>;
+}
+
+function SectionHeader({ id, icon: Icon, title, description, children }) {
+  return <div className="plan-header">
+    <span className="plan-header-icon"><Icon size={18} aria-hidden="true" /></span>
+    <div className="plan-header-text"><h2 id={id}>{title}</h2><p>{description}</p></div>
+    {children && <div className="plan-header-actions">{children}</div>}
+  </div>;
+}
+
+function EmptyState({ icon: Icon, children }) {
+  return <div className="plan-empty"><Icon size={20} aria-hidden="true" /><p>{children}</p></div>;
+}
+
+function Card({ title, subtitle, children, id, status }) {
+  return <article id={id} className="finance-card plan-compact-card">
+    <div className="plan-row-heading">
+      <div><h3>{title}</h3>{subtitle && <p>{subtitle}</p>}</div>
+      {status}
+    </div>
+    {children}
+  </article>;
 }
 
 async function loadPlanCollection(session, path, signal) {
@@ -56,7 +90,10 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
   const [data, setData] = useState(null);
   const [paymentLoadIds, setPaymentLoadIds] = useState([]);
   const [paymentState, setPaymentState] = useState({});
+  const [loanPaymentLoadIds, setLoanPaymentLoadIds] = useState([]);
+  const [loanPaymentState, setLoanPaymentState] = useState({});
   const [selectedDebt, setSelectedDebt] = useState(null);
+  const [debtActionMode, setDebtActionMode] = useState("add");
   const [expanded, setExpanded] = useState({});
   const [scrollTarget, setScrollTarget] = useState(null);
   const [form, setForm] = useState(null);
@@ -68,6 +105,7 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
   const [revisions, setRevisions] = useState({});
   const [openRevision, setOpenRevision] = useState(null);
   const [receiptPayment, setReceiptPayment] = useState(null);
+  const loanPaymentKeys = useRef(new Map());
   const handledPlanTarget = useRef(null);
 
   useEffect(() => { if (visible || activityRequested) setStarted(true); }, [visible, activityRequested]);
@@ -82,8 +120,10 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
       const next = Object.fromEntries(entries);
       const ids = next.debts.map(({ id }) => id);
       setPaymentState(Object.fromEntries(ids.map((id) => [id, { loading: true }])));
-      setData({ ...next, payments: [] });
+      setLoanPaymentState(Object.fromEntries(next.loans.map(({ id }) => [id, { loading: true }])));
+      setData({ ...next, payments: [], loanPayments: [] });
       setPaymentLoadIds(ids);
+      setLoanPaymentLoadIds(next.loans.map(({ id }) => id));
     }).catch((requestError) => {
       if (!controller.signal.aborted) setError(requestError.message);
     });
@@ -110,6 +150,29 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
     return () => controller.abort();
   }, [session, paymentLoadIds]);
 
+  useEffect(() => {
+    if (!loanPaymentLoadIds.length) return undefined;
+    const controller = new AbortController();
+    for (const id of loanPaymentLoadIds) {
+      loadPlanCollection(session, `/loans-receivable/${id}/payments`, controller.signal).then((payments) => {
+        if (controller.signal.aborted) return;
+        setData((current) => {
+          const known = new Set(current.loanPayments.map((payment) => payment.id));
+          return {
+            ...current,
+            loanPayments: [...current.loanPayments, ...payments.filter((payment) => !known.has(payment.id))],
+          };
+        });
+        setLoanPaymentState((current) => ({ ...current, [id]: {} }));
+      }).catch((requestError) => {
+        if (!controller.signal.aborted) {
+          setLoanPaymentState((current) => ({ ...current, [id]: { error: requestError.message } }));
+        }
+      });
+    }
+    return () => controller.abort();
+  }, [session, loanPaymentLoadIds]);
+
   useEffect(() => { if (data) onActivityData(data); }, [data, onActivityData]);
 
   const now = new Date();
@@ -128,7 +191,7 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
   function write(path, body, apply, method = "POST", paymentKey) {
     return runMutation(() => financeRequest(session, path, { method, body, paymentKey }), (saved) => {
       apply(saved);
-      if (/^\/(debts|payment-occurrences|recurring-rules)(?:\/|$)/.test(path) && !path.includes("/attachments")) {
+      if (/^\/(debts|loans-receivable|payment-occurrences|recurring-rules)(?:\/|$)/.test(path) && !path.includes("/attachments")) {
         onPlanChange((version) => version + 1);
       }
     });
@@ -142,9 +205,9 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
     finally { setBusy(false); }
   }
 
-  function openForm(title, fields, submit, amountDisplay) {
+  function openForm(title, fields, submit, amountDisplay, options = {}) {
     setError("");
-    setForm({ id: globalThis.crypto.randomUUID(), title, fields, submit, amountDisplay });
+    setForm({ id: globalThis.crypto.randomUUID(), title, fields, submit, amountDisplay, ...options });
   }
 
   function preview(section, items) {
@@ -174,6 +237,7 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
     handledPlanTarget.current = planTarget;
     if (planTarget.action) {
       if (planTarget.action === "debt") debtForm();
+      if (planTarget.action === "loan") loanForm();
       if (planTarget.action === "rule") ruleForm();
       return;
     }
@@ -191,9 +255,12 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
 
   if (!started && !visible) return null;
   if (!data) return (
-    <section className="finance-page" aria-label="Finance plan">
-      {error ? <p role="alert">{error} <button type="button" onClick={() => setRetry((value) => value + 1)}>Retry</button></p>
-        : <p role="status">Loading your financial plan…</p>}
+    <section className="finance-page plan-workspace" aria-label="Finance plan">
+      {error ? <div className="plan-history-alert" role="alert"><p>{error}</p>
+        <button type="button" onClick={() => setRetry((value) => value + 1)}>Retry</button></div>
+        : <div className="plan-loading" role="status">
+          <span className="loading-spinner" aria-hidden="true" /> Loading your financial plan…
+        </div>}
     </section>
   );
 
@@ -201,7 +268,8 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
     const terms = [
       ...(debt ? [] : [fundingAccount("Account receiving borrowed funds", debt?.currency)]),
       text("creditor_name", "Creditor", { value: debt?.creditor_name, maxLength: 160 }),
-      text("annual_interest_rate", "Annual interest rate (%)", { type: "number", min: 0, max: "999.999999", step: "0.000001", value: debt?.annual_interest_rate ?? "0" }),
+      text("interest_rate", "Interest rate (%)", { type: "number", min: 0, max: "999.999999", step: "0.000001", value: debt?.interest_rate ?? "0" }),
+      choice("interest_period", "Interest period", [["monthly", "Monthly"], ["annual", "Annual"]], debt?.interest_period ?? "annual"),
       choice("interest_method", "Interest method", ["simple", "compound", "fixed"], debt?.interest_method ?? "simple"),
       choice("payment_frequency", "Payment frequency", [["irregular", "Flexible (pay anytime)"], "weekly", "biweekly", "monthly", "quarterly", "yearly"], debt?.payment_frequency ?? "monthly"),
       dateField("next_due_date", "Next due date", debt?.next_due_date ?? ""),
@@ -211,7 +279,7 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
     const fields = [...terms, money("original_principal", "Original principal", debt?.original_principal),
       ...(debt ? [] : [money("remaining_principal", "Current principal (optional)", "", false)])];
     openForm(debt ? "Edit debt" : "Add a debt", fields, (values) => {
-      const body = { ...values, account_id: Number(values.account_id),
+      const body = { ...values, account_id: debt?.account_id ?? Number(values.account_id),
         next_due_date: values.next_due_date || null, maturity_date: values.maturity_date || null };
       if (!debt) {
         body.currency = accounts.find(({ id }) => id === body.account_id)?.currency;
@@ -226,7 +294,51 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
         update("debts", savedDebt);
         if (borrowingTransaction) cacheLedgerChange(null, borrowingTransaction);
       }, debt ? "PATCH" : "POST");
-    }, { field: "original_principal", label: "Original principal", currency: debt?.currency ?? defaultCurrency });
+    }, { field: "original_principal", label: "Original principal", currency: debt?.currency ?? defaultCurrency },
+    !debt ? { modeToggle: debtModeToggle("add") } : {});
+  }
+
+  function debtModeToggle(value) {
+    return {
+      value,
+      options: [{ value: "add", label: "Add debt" }, { value: "pay", label: "Pay debt" }],
+      onSelect: (next) => {
+        setDebtActionMode(next);
+        if (next === "add") debtForm();
+        else debtPaymentForm();
+      },
+    };
+  }
+
+  function loanForm() {
+    openForm("Lend money", [
+      text("borrower_name", "Who are you lending to?", { maxLength: 160 }),
+      fundingAccount("Account to lend from", null),
+      money("original_principal", "Amount lent"),
+      dateTimeField("lent_on", "Date and time lent (Manila)", manilaDateTimeInput(new Date()), true),
+      dateField("due_on", "Repayment due date", today, true),
+    ], (values) => {
+      const accountId = Number(values.account_id);
+      return write(paths.loans, {
+        ...values,
+        account_id: accountId,
+        lent_on: manilaDateTimeToIso(values.lent_on),
+      }, (saved) => {
+        const { disbursement_transaction: transaction, ...loan } = saved;
+        update("loans", loan);
+        cacheLedgerChange(null, transaction);
+      }, "POST");
+    }, { field: "original_principal", label: "Amount lent", currency: defaultCurrency });
+  }
+
+  function markLoanPaid(loan) {
+    const key = loanPaymentKeys.current.get(loan.id) ?? globalThis.crypto.randomUUID();
+    loanPaymentKeys.current.set(loan.id, key);
+    return action(() => write(`/loans-receivable/${loan.id}/mark-paid`, {}, (saved) => {
+      update("loans", saved.loan);
+      update("loanPayments", saved.payment);
+      loanPaymentKeys.current.delete(loan.id);
+    }, "POST", key));
   }
 
   function splitFields(payment) {
@@ -238,15 +350,26 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
   }
 
   function cacheDebtPayment(debt, payment) {
-    setData((current) => current.payments.some(({ id }) => id === payment.id) ? current : ({
-      ...current,
-      payments: upsert(current.payments, payment),
-      debts: current.debts.map((item) => {
-        if (item.id !== debt.id) return item;
-        const remaining = maxZero(cents(item.remaining_principal) - cents(payment.principal_paid));
-        return { ...item, remaining_principal: decimal(remaining), status: remaining === 0n ? "principal_paid" : item.status };
-      }),
-    }));
+    setData((current) => {
+      const previous = current.payments.find(({ id }) => id === payment.id);
+      return {
+        ...current,
+        payments: upsert(current.payments, payment),
+        debts: current.debts.map((item) => {
+          if (item.id !== debt.id) return item;
+          const remaining = maxZero(
+            cents(item.remaining_principal) + cents(previous?.principal_paid) - cents(payment.principal_paid),
+          );
+          const accrued = maxZero(
+            cents(item.accrued_interest) + cents(previous?.interest_paid) - cents(payment.interest_paid),
+          );
+          return {
+            ...item, remaining_principal: decimal(remaining), accrued_interest: decimal(accrued),
+            status: remaining === 0n ? "principal_paid" : item.status,
+          };
+        }),
+      };
+    });
   }
 
   function cachePaymentTransaction(id, accountId, total, paidOn, category, description) {
@@ -255,18 +378,56 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
     });
   }
 
-  function debtPaymentForm(debt, payment) {
-    const path = `/debts/${debt.id}/payments`;
-    openForm(payment ? "Edit debt payment" : "Record a debt payment", [
-      dateTimeField("paid_on", "Payment date and time (Manila)", payment?.paid_on ?? manilaDateTimeInput(new Date()), true), ...splitFields(payment),
-    ], (values, key) => {
-      const body = { ...values, paid_on: manilaDateTimeToIso(values.paid_on) };
-      if (!payment) return write(path, body, (saved) => {
-        cacheDebtPayment(debt, saved);
+   function debtPaymentForm(debt, payment) {
+    const activeDebts = data.debts.filter((item) => item.status !== "archived");
+    // Only offer debts that still have something to pay
+    const payableDebts = activeDebts.filter((item) => (
+      cents(item.remaining_principal) > 0n || cents(item.accrued_interest ?? "0") > 0n
+    ));
+    const automated = !payment || payment.automatic_allocation;
+    const fields = [
+      ...(!debt ? [choice("debt_id", "Debt to pay", payableDebts.map((item) => [
+        String(item.id), `${item.creditor_name} · ${formatMoney(item.remaining_principal, item.currency)} principal`,
+      ]), "")] : []),
+      ...(!payment || payment.transaction_id
+        ? [fundingAccount("Pay from account", debt?.currency, payment?.account_id ?? debt?.account_id)]
+        : []),
+      dateTimeField("paid_on", "Payment date and time (Manila)", payment?.paid_on ?? manilaDateTimeInput(new Date()), true),
+      ...(automated
+        ? [money("payment_amount", "Payment amount", payment?.total ?? "")]
+        : splitFields(payment)),
+    ];
+    openForm(payment ? "Edit debt payment" : "Pay debt", fields, (values, key) => {
+      const targetDebt = debt ?? payableDebts.find((item) => item.id === Number(values.debt_id));
+      if (!targetDebt) throw new Error("Choose a debt to pay.");
+      const accountId = Number(values.account_id ?? payment?.account_id ?? targetDebt.account_id);
+      const account = accounts.find((item) => item.id === accountId);
+      if (!account || account.currency !== targetDebt.currency) {
+        throw new Error("Choose an account with the same currency as this debt.");
+      }
+      const body = {
+        paid_on: manilaDateTimeToIso(values.paid_on),
+        account_id: accountId,
+        ...(automated
+          ? { payment_amount: values.payment_amount }
+          : {
+            principal_paid: values.principal_paid,
+            interest_paid: values.interest_paid,
+            fees_paid: values.fees_paid,
+          }),
+      };
+      if (!payment) return write(`/debts/${targetDebt.id}/payments`, body, (saved) => {
+        cacheDebtPayment(targetDebt, saved);
+        if (saved.transaction) cacheLedgerChange(null, saved.transaction);
       }, "POST", key);
-      return write(`${path}/${payment.id}`, { ...body, expected_revision: payment.revision ?? 0 }, (saved) => {
+      return write(`/debts/${targetDebt.id}/payments/${payment.id}`, {
+        ...body, expected_revision: payment.revision ?? 0,
+      }, (saved) => {
         update("debts", saved.debt);
-        update("payments", saved.payment);
+        setData((current) => ({ ...current, payments: upsert(current.payments, saved.payment) }));
+        if (payment.transaction && saved.payment.transaction) {
+          cacheLedgerChange(payment.transaction, saved.payment.transaction);
+        }
         setRevisions((current) => ({ ...current, [payment.id]: undefined }));
         setOpenRevision(null);
         if (saved.occurrence) {
@@ -281,7 +442,13 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
           });
         }
       }, "PATCH");
-    }, { label: "Total payment", currency: debt.currency, sum: ["principal_paid", "interest_paid", "fees_paid"] });
+    }, automated
+      ? { field: "payment_amount", label: "Payment amount", currency: debt?.currency ?? defaultCurrency }
+      : { label: "Total payment", currency: debt?.currency ?? defaultCurrency, sum: ["principal_paid", "interest_paid", "fees_paid"] },
+    {
+      note: "Payments cover accrued interest first; any remainder reduces principal. Monthly interest accrues while principal remains.",
+      ...(!payment ? { modeToggle: debtModeToggle("pay") } : {}),
+    });
   }
 
   function showCorrections(payment) {
@@ -301,7 +468,7 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
       choice("frequency", "Frequency", ["weekly", "biweekly", "monthly", "quarterly", "yearly"], "monthly"),
       dateField("starts_on", "First due date", today, true),
       choice("debt_id", "Linked debt", data.debts.filter(({ status }) => status !== "archived")
-        .map((debt) => [String(debt.id), debt.creditor_name + " ? " + debt.currency]), "", false),
+        .map((debt) => [String(debt.id), debt.creditor_name + " · " + debt.currency]), "", false),
     ], (values) => write(paths.rules, {
       ...values, currency: values.currency.toUpperCase(), debt_id: Number(values.debt_id) || null,
     }, (saved) => update("rules", saved)),
@@ -312,16 +479,18 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
     const debt = data.debts.find(({ id }) => id === rule.debt_id);
     const remaining = decimal(cents(occurrence.amount) - cents(occurrence.paid_amount));
     openForm("Record a scheduled payment", [
-      ...(debt ? [] : [fundingAccount("Funding account", occurrence.currency)]),
+      fundingAccount(debt ? "Pay from account" : "Funding account", occurrence.currency, debt?.account_id),
       dateTimeField("paid_on", "Payment date and time (Manila)", manilaDateTimeInput(new Date()), true),
-      ...(debt ? splitFields() : [money("amount", "Payment amount", remaining)]),
-    ], ({ account_id, paid_on: enteredPaidOn, amount: requested, ...split }, key) => {
+      money(debt ? "payment_amount" : "amount", "Payment amount", remaining),
+    ], ({ account_id, paid_on: enteredPaidOn, amount: requested, payment_amount: debtAmount }, key) => {
       const paidOn = manilaDateTimeToIso(enteredPaidOn);
-      const total = debt ? decimal(cents(split.principal_paid) + cents(split.interest_paid) + cents(split.fees_paid)) : requested;
-      const accountId = debt ? undefined : Number(account_id);
-      const base = debt ? { paid_on: paidOn, amount: total }
-        : { account_id: accountId, paid_on: paidOn, amount: total };
-      const body = debt ? { ...base, debt_split: { paid_on: paidOn, ...split } } : base;
+      const total = debt ? debtAmount : requested;
+      const accountId = Number(account_id);
+      const base = { account_id: accountId, paid_on: paidOn, amount: total };
+      const body = debt ? {
+        ...base,
+        debt_split: { account_id: accountId, paid_on: paidOn, payment_amount: total },
+      } : base;
       return write(`/payment-occurrences/${occurrence.id}/payments`, body, (saved) => {
         const paid = cents(occurrence.paid_amount) + cents(saved.amount);
         update("occurrences", { ...occurrence, paid_amount: decimal(paid), status: paid >= cents(occurrence.amount) ? "paid" : "partially_paid" });
@@ -329,13 +498,14 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
           ...current,
           [occurrence.id]: { ...current[occurrence.id], rows: upsert(current[occurrence.id]?.rows || [], saved) },
         }));
-        if (debt) cacheDebtPayment(debt, { ...body.debt_split, id: saved.debt_payment_id, debt_id: debt.id,
-          created_at: saved.created_at, total: saved.amount });
+        if (debt && saved.debt_payment) {
+          cacheDebtPayment(debt, saved.debt_payment);
+          if (saved.debt_payment.transaction) cacheLedgerChange(null, saved.debt_payment.transaction);
+        }
         else cachePaymentTransaction(saved.transaction_id, accountId, saved.amount, paidOn, rule.category, rule.name);
       }, "POST", key);
-    }, debt
-      ? { label: "Total payment", currency: occurrence.currency, sum: ["principal_paid", "interest_paid", "fees_paid"] }
-      : { field: "amount", label: "Payment amount", currency: occurrence.currency });
+    }, { field: debt ? "payment_amount" : "amount", label: "Payment amount", currency: occurrence.currency },
+    debt ? { note: "Payments cover accrued interest first; any remainder reduces principal." } : {});
   }
 
   async function toggleHistory(id) {
@@ -388,7 +558,9 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
     const dateKey = getManilaDateKey(row.date);
     return dateKey >= monthStart && dateKey <= today;
   });
-  const reportCurrencies = [...new Set([...currencies, ...data.debts.map(({ currency }) => currency)])].sort();
+  const reportCurrencies = [...new Set([
+    ...currencies, ...data.debts.map(({ currency }) => currency), ...data.loans.map(({ currency }) => currency),
+  ])].sort();
   const scheduled = data.occurrences.filter(({ status }) => !["paid", "skipped", "cancelled"].includes(status))
     .sort((a, b) => a.due_on.localeCompare(b.due_on));
   const occurrencesByDate = [...scheduled, ...data.occurrences
@@ -403,18 +575,23 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
       due_on: row.next_due_date, outstanding: cents(row.minimum_payment) })),
   ].sort((a, b) => a.due_on.localeCompare(b.due_on));
   const debtStatus = (row) => {
-    if (row.status === "principal_paid") return "paid";
+    if (cents(row.remaining_principal) === 0n) {
+      return cents(row.accrued_interest) > 0n ? "interest_due" : "paid";
+    }
     if (row.status !== "active") return row.status;
     if (row.next_due_date && row.next_due_date < today) return "overdue";
     return cents(row.remaining_principal) < cents(row.original_principal) ? "partially_paid" : "active";
   };
+  const loanStatus = (loan) => loan.status === "paid" ? "paid" : loan.due_on < today ? "overdue" : "active";
   const activity = visible ? buildFinanceActivity({
     accounts, transactions: [], planData: data, onPlan: onPlanNavigate, onHistory,
   }) : [];
   const historyLoading = Object.values(paymentState).some((status) => status.loading);
   const historyFailed = Object.values(paymentState).some((status) => status.error);
+  const accountName = (accountId) => accounts.find(({ id }) => id === accountId)?.account_name ?? "Account";
   const badge = (status) => <span className={`plan-status is-${status}`}>{humanize(status)}</span>;
-  const recordPayment = (debt) => debt.status !== "archived" && (
+  const recordPayment = (debt) => debt.status !== "archived"
+    && (cents(debt.remaining_principal) > 0n || cents(debt.accrued_interest) > 0n) && (
     <button className="plan-primary plan-payment-action" type="button"
       onClick={() => debtPaymentForm(debt)}><Wallet size={15} aria-hidden="true" /> Record payment</button>
   );
@@ -427,87 +604,153 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
 
   return (
     <section className="finance-page plan-workspace" aria-label="Financial plan">
-      {error && <p role="alert" className="finance-error">{error}</p>}
+      {error && <p role="alert" className="finance-error plan-history-alert">{error}</p>}
       {historyFailed && <div className="plan-history-alert" role="alert">
         <p>Some payment histories are unavailable. Affected totals are hidden.</p>
         <button type="button" disabled={historyLoading} onClick={retryPaymentHistory}>Retry payment history</button>
       </div>}
       {form && <FinanceForm key={form.id} {...form} onClose={() => setForm((current) => current === form ? null : current)} />}
+
       <section className="plan-summary" aria-labelledby="plan-summary-title">
         <h2 id="plan-summary-title">Financial summary</h2>
-        {!reportCurrencies.length && <p className="plan-empty">Add an account or debt to start tracking your plan.</p>}
+        {!reportCurrencies.length && <EmptyState icon={Wallet}>Add an account or debt to start tracking your plan.</EmptyState>}
         {reportCurrencies.map((currency) => {
           const total = monthTotals.get(currency);
           const debts = data.debts.filter((row) => row.currency === currency);
           const outstanding = debts.reduce((sum, row) => sum + cents(row.remaining_principal), 0n);
+          const loans = data.loans.filter((row) => row.currency === currency);
+          const owedToYou = loans.reduce((sum, row) => sum + cents(row.remaining_principal), 0n);
           const totalsUnavailable = debts.some(({ id }) => paymentState[id]?.error || paymentState[id]?.loading);
           const metrics = [
-            ["Outstanding debt", outstanding, "Remaining principal", CreditCard],
-            ["Principal paid", totalsUnavailable ? null : total?.principal ?? 0n, "This month", CircleDollarSign],
-            ["Interest paid", totalsUnavailable ? null : total?.interest ?? 0n, "This month", CircleDollarSign],
+            ["Outstanding debt", outstanding, "Remaining principal", CreditCard, "red"],
+            ["Owed to you", owedToYou, "Money you lent", HandCoins, "amber"],
+            ["Principal paid", totalsUnavailable ? null : total?.principal ?? 0n, "This month", CircleDollarSign, "green"],
+            ["Interest paid", totalsUnavailable ? null : total?.interest ?? 0n, "This month", Percent, "blue"],
             ["Payments due", due.filter((row) => row.currency === currency)
-              .reduce((sum, row) => sum + row.outstanding, 0n), "Scheduled and overdue", Wallet],
+              .reduce((sum, row) => sum + row.outstanding, 0n), "Scheduled and overdue", CalendarClock, "red"],
           ];
           return <section key={currency} className="plan-currency" aria-label={`${currency} summary`}>
             <h3>{currency}</h3>
-            <div className="plan-metrics">{metrics.map(([label, value, caption, Icon]) => (
-              <article key={label} className="plan-metric">
-                <div><Icon size={16} aria-hidden="true" />{label}</div>
+            <div className="plan-metrics">{metrics.map(([label, value, caption, Icon, tone]) => (
+              <article key={label} className={`plan-metric tone-${tone}`}>
+                <div><span className="plan-metric-icon"><Icon size={16} aria-hidden="true" /></span>{label}</div>
                 <strong>{value === null ? "—" : amount(value, currency)}</strong><small>{caption}</small>
-
               </article>
             ))}</div>
           </section>;
         })}
       </section>
-      <section id="plan-debts" className="plan-debt-section" aria-labelledby="plan-debts-title">
-        <h2 id="plan-debts-title">Debts</h2>
-        {!data.debts.length && <p className="plan-empty">No debts yet. Use + to add a debt.</p>}
-        {data.debts.length > 0 && <div className="plan-debt-table">
-          <table><thead><tr><th>Creditor</th><th>Original</th><th>Remaining</th><th>Interest</th><th>Next due</th><th>Status</th><th>Actions</th></tr></thead>
-            <tbody>{data.debts.map((debt) => <tr key={debt.id}>
-              <th scope="row">{debt.creditor_name}<small className="muted-cell">
-                {accounts.find(({ id }) => id === debt.account_id)?.account_name ?? "Account"}
-              </small></th>
-              <td>{formatMoney(debt.original_principal, debt.currency)}</td>
-              <td>{formatMoney(debt.remaining_principal, debt.currency)}</td>
-              <td>{Number(debt.annual_interest_rate)}%</td>
-              <td>{debt.next_due_date ? formatDate(debt.next_due_date) : "Unscheduled"}</td>
-              <td>{badge(debtStatus(debt))}</td>
-              <td><div className="plan-debt-row-actions">
-                <button className="icon-button plan-debt-icon" type="button" aria-expanded={selectedDebt === debt.id}
-                  aria-controls={`debts-${debt.id}`}
-                  title={selectedDebt === debt.id ? "Hide details" : "View details"}
-                  aria-label={`${selectedDebt === debt.id ? "Hide details" : "View details"} for ${debt.creditor_name}`}
-                onClick={() => {
-                  setSelectedDebt(selectedDebt === debt.id ? null : debt.id);
-                  if (selectedDebt !== debt.id) setScrollTarget(`debts-${debt.id}`);
-                }}><Eye size={17} aria-hidden="true" /></button>
-                {editDebt(debt)}
-                {recordPayment(debt)}</div></td>
-            </tr>)}</tbody>
-          </table>
+
+      <section id="plan-loans" className="plan-section" aria-labelledby="plan-loans-title">
+        <SectionHeader id="plan-loans-title" icon={HandCoins} title="Money lent"
+          description="Track who owes you, how much, and when repayment is due.">
+          <button className="plan-primary" type="button" disabled={!accounts.length || busy}
+            onClick={loanForm}><Plus size={16} aria-hidden="true" /> Lend money</button>
+        </SectionHeader>
+        {!accounts.length && <EmptyState icon={Landmark}>Add an account before lending money.</EmptyState>}
+        {data.loans.length === 0 && accounts.length > 0 && (
+          <EmptyState icon={HandCoins}>No money lent yet. Record a loan to track repayment here.</EmptyState>
+        )}
+        {data.loans.length > 0 && <div className="plan-rows">
+          {data.loans.map((loan) => {
+            const state = loanPaymentState[loan.id] ?? {};
+            const payments = data.loanPayments.filter((payment) => payment.loan_id === loan.id)
+              .sort((a, b) => b.id - a.id);
+            return <article id={`loans-${loan.id}`} className="plan-row" key={loan.id}>
+              <div className="plan-row-main">
+                <span className="plan-row-icon tone-amber"><HandCoins size={16} aria-hidden="true" /></span>
+                <div className="plan-row-text">
+                  <h3>{loan.borrower_name}</h3>
+                  <small>{accountName(loan.account_id)} · Lent {formatDateTime(loan.lent_on)} · Due {formatDate(loan.due_on)}</small>
+                </div>
+                <div className="plan-row-end">
+                  <strong>{formatMoney(loan.remaining_principal, loan.currency)}</strong>
+                  <small>of {formatMoney(loan.original_principal, loan.currency)}</small>
+                </div>
+              </div>
+              <div className="plan-row-actions">
+                {badge(loanStatus(loan))}
+                {loan.status !== "paid" && <button type="button" disabled={busy}
+                  title="Marking paid updates history only; your account balance is unchanged."
+                  onClick={() => markLoanPaid(loan)}><Check size={14} aria-hidden="true" /> Mark paid</button>}
+              </div>
+              <details className="plan-loan-history">
+                <summary>Repayment history{payments.length ? ` (${payments.length})` : ""}</summary>
+                {state.loading && <p role="status">Loading repayment history…</p>}
+                {state.error && <p>Repayment history is unavailable. <button className="text-link" type="button"
+                  onClick={() => setLoanPaymentLoadIds([loan.id])}>Retry</button></p>}
+                {!state.loading && !state.error && !payments.length && <p>No repayments recorded yet.</p>}
+                {payments.map((payment) => <div className="plan-loan-payment" key={payment.id}>
+                  <strong>{formatMoney(payment.amount, loan.currency)}</strong>
+                  <span>{formatDateTime(payment.paid_on)}</span>
+                </div>)}
+              </details>
+            </article>;
+          })}
         </div>}
-        <div className="finance-grid plan-debt-cards">{data.debts.map((debt) => <div key={debt.id}
-          className={selectedDebt === debt.id ? "plan-debt-selected" : ""}>
-          <article id={`debts-${debt.id}`} className="finance-card plan-debt-card">
-          <div className="plan-debt-heading"><h3>{debt.creditor_name}</h3>{badge(debtStatus(debt))}</div>
-          <div className="plan-debt-balance">
-            <span>Remaining principal</span><strong>{formatMoney(debt.remaining_principal, debt.currency)}</strong>
+        {data.loans.some((loan) => loan.status !== "paid") && (
+          <p className="plan-note">Marking paid updates history only; your account balance is unchanged.</p>
+        )}
+      </section>
+      <section id="plan-debts" className="plan-section" aria-labelledby="plan-debts-title">
+        <SectionHeader id="plan-debts-title" icon={CreditCard} title="Debts"
+          description="Balances, interest and payment history for what you owe.">
+          <div aria-label="Debt action" className="transaction-type-toggle plan-debt-toggle" role="group">
+            <button type="button" className={debtActionMode === "add" ? "selected" : ""}
+              aria-pressed={debtActionMode === "add"} onClick={() => {
+                setDebtActionMode("add");
+                debtForm();
+              }}>Add debt</button>
+            <button type="button" className={debtActionMode === "pay" ? "selected" : ""}
+              aria-pressed={debtActionMode === "pay"} onClick={() => {
+                setDebtActionMode("pay");
+                debtPaymentForm();
+              }}>Pay debt</button>
           </div>
-          <Details rows={[
-            ["Associated account", accounts.find(({ id }) => id === debt.account_id)?.account_name ?? "Account"],
-            ["Original principal", formatMoney(debt.original_principal, debt.currency)],
-            ["Minimum payment", formatMoney(debt.minimum_payment, debt.currency)],
-            ["Annual interest", `${Number(debt.annual_interest_rate)}%`],
-            ["Next due", debt.next_due_date ? formatDate(debt.next_due_date) : "Unscheduled"],
-          ]} />
-          <div className="finance-actions plan-debt-actions">
+        </SectionHeader>
+        {!data.debts.length && <EmptyState icon={CreditCard}>No debts yet. Use + to add a debt.</EmptyState>}
+        {data.debts.length > 0 && <div className="plan-rows">{data.debts.map((debt) => {
+          const open = selectedDebt === debt.id;
+          return <article id={`debts-${debt.id}`} className="plan-row" key={debt.id}>
+          <div className="plan-row-main">
+            <span className="plan-row-icon tone-blue"><CreditCard size={16} aria-hidden="true" /></span>
+            <div className="plan-row-text">
+              <h3>{debt.creditor_name}</h3>
+              <small>{accountName(debt.account_id)} · {Number(debt.interest_rate)}% {debt.interest_period} interest · {debt.next_due_date ? `Next due ${formatDate(debt.next_due_date)}` : "Unscheduled"}</small>
+            </div>
+            <div className="plan-row-end">
+              <strong>{formatMoney(debt.remaining_principal, debt.currency)}</strong>
+              <small>principal · {formatMoney(debt.accrued_interest, debt.currency)} interest due</small>
+            </div>
+          </div>
+          <div className="plan-row-actions">
+            {badge(debtStatus(debt))}
             {recordPayment(debt)}
             {editDebt(debt)}
-            <button type="button" disabled={busy} onClick={() => action(() => write(`/debts/${debt.id}`, {
+            <button className="icon-button plan-debt-icon" type="button" aria-expanded={open}
+              aria-controls={`debt-details-${debt.id}`}
+              title={open ? "Hide details" : "View details"}
+              aria-label={`${open ? "Hide details" : "View details"} for ${debt.creditor_name}`}
+              onClick={() => setSelectedDebt(open ? null : debt.id)}>
+              <ChevronDown size={16} aria-hidden="true" />
+            </button>
+          </div>
+          {open && <div id={`debt-details-${debt.id}`} className="plan-row-details">
+          <Progress value={percentRepaid(debt.original_principal, debt.remaining_principal)}
+            label={`Repayment progress for ${debt.creditor_name}`} />
+          <Details rows={[
+            ["Original principal", formatMoney(debt.original_principal, debt.currency)],
+            ["Interest accrued", formatMoney(debt.accrued_interest, debt.currency)],
+            ["Minimum payment", formatMoney(debt.minimum_payment, debt.currency)],
+          ]} />
+          <div className="finance-actions">
+            <button className="plan-ghost" type="button" disabled={busy} onClick={() => action(() => write(`/debts/${debt.id}`, {
               archived: debt.status !== "archived",
-            }, (saved) => update("debts", saved), "PATCH"))}>{debt.status === "archived" ? "Restore" : "Archive"}</button>
+            }, (saved) => update("debts", saved), "PATCH"))}>
+              {debt.status === "archived"
+                ? <><ArchiveRestore size={14} aria-hidden="true" /> Restore</>
+                : <><Archive size={14} aria-hidden="true" /> Archive</>}
+            </button>
           </div>
           <details className="plan-payment-history"><summary>Payment history</summary>
           {paymentState[debt.id]?.loading && <p role="status">Loading payment history…</p>}
@@ -545,70 +788,93 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
           {!paymentState[debt.id]?.loading && !paymentState[debt.id]?.error
             && !data.payments.some((payment) => payment.debt_id === debt.id) && <p>No payments yet.</p>}
           </details>
-        </article></div>)}</div>
+          </div>}
+        </article>;
+        })}</div>}
       </section>
       <section id="plan-upcoming" className="plan-section plan-obligations" aria-labelledby="plan-upcoming-title">
-        <div className="finance-heading"><h2 id="plan-upcoming-title"><CalendarDays size={18} /> Upcoming and overdue</h2>
-          {viewAll("upcoming", "payments", due.length)}</div>
-        {!due.length ? <p className="plan-empty">No upcoming or overdue payments.</p>
+        <SectionHeader id="plan-upcoming-title" icon={CalendarDays} title="Upcoming and overdue"
+          description="Your next payments, earliest first.">
+          {viewAll("upcoming", "payments", due.length)}
+        </SectionHeader>
+        {!due.length ? <EmptyState icon={CalendarDays}>No upcoming or overdue payments.</EmptyState>
           : <ul id="plan-list-upcoming" className="plan-due-list">{preview("upcoming", due).map((row) => (
             <li key={`${row.section}-${row.id}`}>
               <button type="button" onClick={() => onPlanNavigate(row.section, row.id)}>
-                <span><strong>{row.name}</strong><small>{formatDate(row.due_on)}</small></span>
-                <span><strong>{amount(row.outstanding, row.currency)}</strong>
+                <span className={`plan-date-tile${row.due_on < today ? " is-overdue" : ""}`} aria-hidden="true">
+                  <small>{monthLabel(row.due_on)}</small><strong>{Number(row.due_on.slice(8, 10))}</strong>
+                </span>
+                <span className="plan-due-name"><strong>{row.name}</strong><small>{formatDate(row.due_on)}</small></span>
+                <span className="plan-due-amount"><strong>{amount(row.outstanding, row.currency)}</strong>
                   {badge(row.due_on < today ? "overdue" : row.status === "partially_paid" ? "partially_paid" : "upcoming")}</span>
+                <ChevronRight className="plan-due-chevron" size={16} aria-hidden="true" />
               </button>
             </li>
           ))}</ul>}
       </section>
+
       <div className="plan-section-grid">
       <section id="plan-rules" className="plan-section" aria-labelledby="plan-rules-title">
-        <div className="finance-heading"><h2 id="plan-rules-title">Recurring bills</h2>{viewAll("rules", "bills", data.rules.length)}</div>
-        {!data.rules.length && <p className="plan-empty">No recurring bills. Use + to schedule a payment.</p>}
-        <div id="plan-list-rules" className="plan-line-list">{preview("rules", data.rules).map((rule) => <Card compact key={rule.id} title={rule.name}
-          subtitle={`${formatMoney(rule.amount, rule.currency)} ? ${humanize(rule.frequency)} ? ${rule.enabled ? "Active" : "Paused"}`}>
+        <SectionHeader id="plan-rules-title" icon={Repeat} title="Recurring bills"
+          description="Pause or resume repeating payments.">
+          {viewAll("rules", "bills", data.rules.length)}
+        </SectionHeader>
+        {!data.rules.length && <EmptyState icon={Repeat}>No recurring bills. Use + to schedule a payment.</EmptyState>}
+        <div id="plan-list-rules" className="plan-line-list">{preview("rules", data.rules).map((rule) => <Card key={rule.id} title={rule.name}
+          subtitle={`${formatMoney(rule.amount, rule.currency)} · ${humanize(rule.frequency)}`}
+          status={badge(rule.enabled ? "active" : "paused")}>
           <div className="finance-actions"><button type="button" disabled={busy}
             onClick={() => action(() => write(`/recurring-rules/${rule.id}`, { enabled: !rule.enabled },
               (saved) => update("rules", saved), "PATCH"))}>{rule.enabled ? "Pause" : "Resume"}</button></div>
         </Card>)}</div>
       </section>
       <section id="plan-schedule" className="plan-section" aria-labelledby="plan-schedule-title">
-        <div className="finance-heading"><h2 id="plan-schedule-title">Scheduled payments</h2><div className="finance-actions">
+        <SectionHeader id="plan-schedule-title" icon={CalendarClock} title="Scheduled payments"
+          description="Record, skip or review each occurrence.">
           {viewAll("schedule", "scheduled payments", data.occurrences.length)}
-          <button type="button" disabled={busy || Boolean(form)}
-          onClick={() => action(async () => {
-            const occurrences = await getFinanceCollection(session, paths.occurrences);
-            setData((current) => ({ ...current, occurrences }));
-          })}>Check schedule</button></div></div>
-        {!data.occurrences.length && <p className="plan-empty">No scheduled occurrences yet. They appear after the reminder job runs.</p>}
+          <button className="plan-ghost" type="button" disabled={busy || Boolean(form)}
+            onClick={() => action(async () => {
+              const occurrences = await getFinanceCollection(session, paths.occurrences);
+              setData((current) => ({ ...current, occurrences }));
+            })}><RefreshCw size={15} aria-hidden="true" /> Check schedule</button>
+        </SectionHeader>
+        {!data.occurrences.length && <EmptyState icon={CalendarClock}>No scheduled occurrences yet. They appear after the reminder job runs.</EmptyState>}
         <div id="plan-list-schedule" className="plan-line-list">{preview("schedule", occurrencesByDate).map((row) => {
           const rule = data.rules.find(({ id }) => id === row.rule_id);
           const open = !["paid", "skipped", "cancelled"].includes(row.status);
-          return <Card compact key={row.id} id={`schedule-${row.id}`} title={row.name} subtitle={`${formatDate(row.due_on)} ? ${humanize(row.status)}${open && row.status !== "overdue" && row.due_on < today ? " ? Overdue" : ""}`}>
+          const overdue = open && row.status !== "overdue" && row.due_on < today;
+          return <Card key={row.id} id={`schedule-${row.id}`} title={row.name} subtitle={formatDate(row.due_on)}
+            status={<span className="plan-badges">{badge(row.status)}{overdue && badge("overdue")}</span>}>
             <Details rows={[["Scheduled", formatMoney(row.amount, row.currency)], ["Paid", formatMoney(row.paid_amount, row.currency)]]} />
             <div className="finance-actions">
-              {open && rule && <button type="button" disabled={!rule.debt_id && !accountOptions(row.currency).length}
-                onClick={() => occurrencePaymentForm(row, rule)}>Record payment</button>}
+              {open && rule && <button className="plan-primary" type="button" disabled={!rule.debt_id && !accountOptions(row.currency).length}
+                onClick={() => occurrencePaymentForm(row, rule)}><Wallet size={15} aria-hidden="true" /> Record payment</button>}
               {open && cents(row.paid_amount) === 0n && ["skipped", "cancelled"].map((disposition) => (
                 <button type="button" key={disposition} disabled={busy} onClick={() => action(() => write(
                   `/payment-occurrences/${row.id}`, { disposition }, (saved) => update("occurrences", saved), "PATCH",
                 ))}>{disposition === "skipped" ? "Skip" : "Cancel"}</button>
               ))}
-              <button type="button" disabled={busy} onClick={() => toggleHistory(row.id)}>History</button>
+              <button className="plan-ghost" type="button" disabled={busy} aria-expanded={opened === row.id}
+                onClick={() => toggleHistory(row.id)}><History size={15} aria-hidden="true" /> History</button>
             </div>
-            {opened === row.id && (history[row.id]?.rows?.length ? history[row.id].rows.map((payment) => (
-              <p key={payment.id}>{formatMoney(payment.amount, row.currency)} ? {payment.transaction_id
-                ? `Entry #${payment.transaction_id}` : `Debt payment #${payment.debt_payment_id}`}</p>
-            )) : <p>{busy ? "Loading history?" : "No payments yet."}</p>)}
+            {opened === row.id && <div className="plan-occurrence-history">
+              {history[row.id]?.rows?.length ? history[row.id].rows.map((payment) => (
+                <p key={payment.id}>{formatMoney(payment.amount, row.currency)} · {payment.transaction_id
+                  ? `Entry #${payment.transaction_id}` : `Debt payment #${payment.debt_payment_id}`}</p>
+              )) : <p>{busy ? "Loading history…" : "No payments yet."}</p>}
+            </div>}
           </Card>;
         })}</div>
       </section>
       </div>
+
       <section id="plan-activity" className="plan-section" aria-labelledby="plan-activity-title">
-        <div className="finance-heading"><h2 id="plan-activity-title">Debt activity</h2>
-          {viewAll("activity", "activity", activity.length)}</div>
+        <SectionHeader id="plan-activity-title" icon={Activity} title="Debt activity"
+          description="Debt records and payments.">
+          {viewAll("activity", "activity", activity.length)}
+        </SectionHeader>
         {activity.length ? <FinanceActivityList id="plan-list-activity" items={preview("activity", activity)} />
-          : <p className="plan-empty">Debt records and payments will appear here.</p>}
+          : <EmptyState icon={Activity}>Debt records and payments will appear here.</EmptyState>}
       </section>
     </section>
   );

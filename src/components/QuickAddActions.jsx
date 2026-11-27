@@ -35,8 +35,7 @@ export default function QuickAddActions({ onAddIncome, onAddExpense, onAddAccoun
     { label: "Add expense", icon: ArrowUpRight, onSelect: onAddExpense },
     { label: "Add account", icon: Landmark, onSelect: onAddAccount },
     { label: "Transfer", icon: ArrowLeftRight, onSelect: onAddTransfer },
-    { label: "Add debt", icon: ReceiptText, onSelect: () => onPlanAction("debt") },
-    { label: "Schedule payment", icon: CalendarDays, onSelect: () => onPlanAction("rule") },
+    { label: "Add debt", icon: ReceiptText, onSelect: () => onPlanAction("debt") }
   ];
 
   function moveFocus(event) {

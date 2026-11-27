@@ -6,6 +6,7 @@ import {
   getManilaDateKey,
   groupActivityByCategory,
   isBorrowedFunds,
+  isLentFunds,
   isOrdinaryIncome,
   manilaDateTimeInput,
   manilaDateTimeToIso,
@@ -45,4 +46,15 @@ test("borrowed funds stay out of ordinary income and have a separate activity ty
   assert.deepEqual(groupActivityByCategory([borrowed, income], [{ id: 1, currency: "PHP" }]).map(({ type }) => type), [
     "borrowed", "income",
   ]);
+});
+
+test("money lent stays out of ordinary expense summaries and has a distinct activity type", () => {
+  const lent = { account_id: 1, amount: "75", is_income: false, category: "Lent Funds", date: "2027-01-31T16:30:00Z" };
+  const expense = { account_id: 1, amount: "25", is_income: false, category: "Food", date: "2027-01-31T16:30:00Z" };
+  const accounts = [{ id: 1, currency: "PHP" }];
+
+  assert.equal(isLentFunds(lent), true);
+  assert.equal(isLentFunds(null), false);
+  assert.deepEqual([...getDailyExpenseTotals([lent, expense], accounts, "PHP")], [["2027-02-01", 25]]);
+  assert.deepEqual(groupActivityByCategory([lent, expense], accounts).map(({ type }) => type), ["lent", "expense"]);
 });

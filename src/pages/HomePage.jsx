@@ -5,7 +5,7 @@ import DatePicker from "../ui/DatePicker.jsx";
 import PeriodFilter, { periodDescriptions } from "../ui/PeriodFilter.jsx";
 import StatCard from "../ui/StatCard.jsx";
 import TransactionList from "../components/TransactionList.jsx";
-import { filterTransactionsByPeriod, formatDate, formatMoney, getManilaDateKey, groupAmountsByCurrency, isOrdinaryIncome, isTransfer } from "../utils/finance.js";
+import { filterTransactionsByPeriod, formatDate, formatMoney, getManilaDateKey, groupAmountsByCurrency, isDebtPayment, isLentFunds, isOrdinaryIncome, isTransfer } from "../utils/finance.js";
 
 function CurrencySummary({ values }) {
   if (!values.length) return "—";
@@ -22,7 +22,9 @@ export default function HomePage({ accounts, transactions, onNavigate, planning,
   const activity = viewingDay ? transactions.filter((item) => getManilaDateKey(item.date) === selectedDate) : filterTransactionsByPeriod(transactions, period);
   const recent = period === "today" ? transactions : activity;
   const income = groupAmountsByCurrency(activity.filter(isOrdinaryIncome), accounts);
-  const expenses = groupAmountsByCurrency(activity.filter((item) => !item.is_income && !isTransfer(item)), accounts);
+  const expenses = groupAmountsByCurrency(activity.filter((item) => (
+    !item.is_income && !isTransfer(item) && !isLentFunds(item) && !isDebtPayment(item)
+  )), accounts);
   const currencies = [...new Set(accounts.map((account) => account.currency || "PHP"))];
   const fillEmpty = (values) => values.length ? values : currencies.map((currency) => ({ currency, amount: 0 }));
   const net = [...new Set([...income, ...expenses].map((item) => item.currency))].map((currency) => ({
@@ -60,7 +62,7 @@ export default function HomePage({ accounts, transactions, onNavigate, planning,
       <section className="home-recent">
         <article className="panel transactions-panel">
           <div className="panel-heading">
-            <div><h2>{period === "today" ? "Recent transactions" : periodLabel + " activity"}</h2><p>Income, borrowed funds, expenses and transfers, organized by day</p></div>
+            <div><h2>{period === "today" ? "Recent transactions" : periodLabel + " activity"}</h2><p>Income, borrowed funds, money lent, expenses and transfers, organized by day</p></div>
             <button className="text-link" onClick={() => onNavigate("transactions", viewingDay ? selectedDate : "")} type="button">History →</button>
           </div>
           <TransactionList accounts={accounts} limit={8} transactions={recent} groupByDay emptyMessage={`No activity ${viewingDay ? "on this day" : period === "today" ? "yet" : "in this period"}`} />
