@@ -19,15 +19,16 @@ function readCard({ id }) {
   return { id, hidden: position < 0, rank: Math.abs(position) || Infinity };
 }
 
-export default function WalletPage({ accounts, transactions, transactionCounts, hiddenBalances, onToggleBalance, onCreateAccount, onEditAccount, onDeleteAccount, onEditTransaction, onDeleteTransaction }) {
+export default function WalletPage({ incomeAccount, onSaveIncome, accounts, transactions, transactionCounts, hiddenBalances, onToggleBalance, onCreateAccount, onEditAccount, onDeleteAccount, onEditTransaction, onDeleteTransaction }) {
   const income = transactions.filter(isOrdinaryIncome);
   const borrowedFunds = transactions.filter(isBorrowedFunds);
+  const [preferenceMessage, setPreferenceMessage] = useState("");
   const accountTrack = useRef(null);
   const [layout, setLayout] = useState(() => accounts.map(readCard));
   const [draft, setDraft] = useState(null);
   const byId = new Map(accounts.map((account) => [account.id, account]));
   const preferences = new Map(layout.map((card) => [card.id, card]));
-  const cards = accounts.map(({ id }) => preferences.get(id) ?? { id, hidden: false, rank: Infinity })
+  const cards = accounts.map(({ id }) => preferences.get(id) ?? readCard({ id }))
     .sort((a, b) => a.rank - b.rank);
   const visible = cards.filter((card) => !card.hidden).map(({ id }) => byId.get(id));
 
@@ -72,6 +73,15 @@ export default function WalletPage({ accounts, transactions, transactionCounts, 
         ) : (
           <AccountList accounts={visible} transactionCounts={transactionCounts} hiddenBalances={hiddenBalances} onToggleBalance={onToggleBalance} onCreate={onCreateAccount} onEdit={onEditAccount} onDelete={onDeleteAccount} cards listRef={accountTrack} />
         )}
+        {accounts.length > 0 && <div className="income-preference">
+          <label htmlFor="income-account">Monthly income account
+            <small aria-live="polite">{preferenceMessage || "Used on the Dashboard in this browser."}</small>
+          </label>
+          <select id="income-account" value={incomeAccount?.id ?? ""} onChange={event =>
+            setPreferenceMessage(onSaveIncome(event.target.value) ? "Saved in this browser." : "Could not save. Check browser storage.")}>
+            {accounts.map(account => <option key={account.id} value={account.id}>{account.account_name} · {account.currency}</option>)}
+          </select>
+        </div>}
         {draft && (
           <DialogShell title="Manage cards" description="Move cards up to show them first. Hiding a card only changes this browser’s Wallet view." onClose={() => setDraft(null)}>
             <div className="dialog-form">

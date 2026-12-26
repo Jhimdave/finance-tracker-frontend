@@ -88,3 +88,18 @@ test("outstanding debts include unpaid interest and leave settled calendar entri
   const days = paymentDays({ debts, loans: [], occurrences: [], rules: [] });
   assert.deepEqual(days.get(date).map(item => item.paid), [true, false, false]);
 });
+
+import { dashboardActivity } from "./dashboard.js";
+
+test("dashboard scopes income to one wallet and Manila month while retaining all history", () => {
+  const row = { date: "2026-12-31T16:00:00Z", is_income: true, amount: "12.34", account_id: 1 };
+  const expense = { ...row, is_income: false, account_id: 2 };
+  const transactions = [row, { ...row, account_id: 2 }, { ...row, category: "Borrowed funds" },
+    { ...row, category: "Transfer" }, { ...row, date: "2026-12-31T15:59:59Z" },
+    expense, { ...expense, category: "Debt payment" }, { ...expense, category: "Lent funds" }];
+  const result = dashboardActivity(transactions, 1, "2027-01-01");
+  assert.equal(result.income, "12.34");
+  assert.deepEqual(result.expenses, [expense]);
+  assert.equal(result.days.get("2027-01-01").length, 7);
+  assert.equal(result.days.get("2026-12-31").length, 1);
+});

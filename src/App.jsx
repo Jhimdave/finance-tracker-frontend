@@ -44,7 +44,6 @@ export default function App() {
   const [transactions, setTransactions] = useState([]);
   const [transfers, setTransfers] = useState([]);
   const [activePage, setActivePage] = useState("dashboard");
-  const [warnings, setWarnings] = useState([]);
   const [activityRequested, setActivityRequested] = useState(false);
   const [planActivity, setPlanActivity] = useState(null);
   const [planTarget, setPlanTarget] = useState(null);
@@ -52,6 +51,7 @@ export default function App() {
   const [spendingVersion, setSpendingVersion] = useState(0);
   const [search, setSearch] = useState("");
   const [selectedDate, setSelectedDate] = useState("");
+  const [incomeAccountId, setIncomeAccountId] = useState("");
   const [homeDate, setHomeDate] = useState("");
   const [hiddenBalances, setHiddenBalances] = useState(new Set());
   const [loading, setLoading] = useState(false);
@@ -111,6 +111,11 @@ export default function App() {
         throw new Error("The API returned data in an unexpected format.");
       }
       setUser(profile);
+      try {
+        setIncomeAccountId(localStorage.getItem("ledgerly.monthlyIncome." + profile.id) || "");
+      } catch {
+        setIncomeAccountId("");
+      }
       setAccounts(accountData);
       setTransfers(transferData);
       cachedTransactionIds.current = new Set(transactionData.map(({ id }) => id));
@@ -191,7 +196,6 @@ export default function App() {
     setPlanTarget(null);
     setActivityRequested(false);
     setPlanActivity(null);
-    setWarnings([]);
     setDialog(null);
     setError("");
     setNotice("");
@@ -378,7 +382,20 @@ export default function App() {
     });
   }
 
+  const incomeAccount = accounts.find(account => String(account.id) === incomeAccountId) || accounts[0];
+
+  function saveIncomeAccount(id) {
+    try {
+      localStorage.setItem("ledgerly.monthlyIncome." + user.id, id);
+      setIncomeAccountId(id);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function navigate(page, date = "") {
+    setHomeDate("");
     if (page === "transactions") {
       setSelectedDate(date);
       setSearch("");
@@ -389,11 +406,6 @@ export default function App() {
   }
 
   function openPlanSection(section, recordId) {
-    if (section === "budgets") {
-      navigate("dashboard");
-      requestAnimationFrame(() => document.getElementById("home-weekly-budget")?.scrollIntoView({ block: "center" }));
-      return;
-    }
     setPlanTarget({ section, recordId });
     navigate("finance");
   }
@@ -405,7 +417,7 @@ export default function App() {
         <TopBar
           activePage={activePage}
           onLogout={logout}
-          notificationBell={<NotificationBell session={session} transactions={transactions} warnings={warnings} accounts={accounts} planData={planActivity}
+          notificationBell={<NotificationBell session={session} transactions={transactions} accounts={accounts} planData={planActivity}
             onOpen={() => setActivityRequested(true)}
             onPlan={openPlanSection} onHistory={(date) => navigate("transactions", date)} />}
           onSearch={setSearch}
@@ -435,11 +447,11 @@ export default function App() {
           )}
         </div>
         {!loading && !loadFailed && <div hidden={activePage !== "dashboard"}>
-          <HomePage accounts={accounts} onNavigate={navigate} transactions={transactions}
+          <HomePage incomeAccount={incomeAccount} onEdit={openTransactionDialog} onDelete={queueTransactionDelete} accounts={accounts} onNavigate={navigate} transactions={transactions}
             selectedDate={homeDate} onSelectDate={setHomeDate}
             onAddTransaction={(isIncome, date) => openTransactionDialog(null, isIncome, false, date)}
             planning={<DashboardPlan session={session} spendingVersion={spendingVersion}
-              onPlan={openPlanSection} onWarnings={setWarnings} />} />
+              onPlan={openPlanSection} />} />
         </div>}
         {loading && !accounts.length && !transactions.length ? (
           <div className="loading-state" role="status"><span className="loading-spinner" /> Loading your finances...</div>
@@ -455,7 +467,7 @@ export default function App() {
             transactions={visibleTransactions}
           />
         ) : activePage === "wallet" ? (
-          <WalletPage
+          <WalletPage incomeAccount={incomeAccount} onSaveIncome={saveIncomeAccount}
             accounts={accounts}
             transactions={transactions}
             transactionCounts={transactionCounts}

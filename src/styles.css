@@ -1,5 +1,5 @@
 :root {
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--heading);
   color: #f1f1f2;
   background: #111214;
   font-synthesis: none;
@@ -16,7 +16,7 @@
   --red-soft: rgba(239, 92, 98, 0.13);
   --green: #67c89b;
   --blue: #83aef7;
-  --heading: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --heading: "Space Mono", ui-monospace, monospace;
 }
 
 * { box-sizing: border-box; }
@@ -495,7 +495,6 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .dialog-backdrop { position: fixed; z-index: 20; inset: 0; display: grid; place-items: center; padding: 20px; overflow-y: auto; background: rgba(5, 6, 8, 0.74); backdrop-filter: blur(5px); }
 .dialog-panel { width: min(100%, 470px); max-height: min(92vh, 760px); overflow-y: auto; border: 1px solid #36373c; border-radius: 14px; background: #1a1b1e; box-shadow: 0 24px 80px rgba(0, 0, 0, 0.45); }
 .dialog-panel.transaction-dialog { width: min(100%, 560px); }
-.dialog-panel { font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; --heading: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; }
 .dialog-panel .field { font-weight: 500; }
 .dialog-panel.account-dialog { width: min(100%, 430px); }
 .dialog-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 20px 21px 16px; border-bottom: 1px solid #2b2c30; }
@@ -751,7 +750,7 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .date-picker-trigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .date-picker-trigger:hover { border-color: #6a5c79; background: #25232b; }
 .date-picker.is-compact .date-picker-trigger { min-height: 44px; padding: 10px 12px; font-size: 12px; }
-.date-picker-dialog { position: fixed; width: min(370px, calc(100vw - 28px)); max-height: min(90dvh, 590px); margin: auto; padding: 20px; overflow-y: auto; border: 1px solid #44404e; border-radius: 22px; background: #1d1c22; color: #f0eef5; box-shadow: 0 24px 90px rgba(0, 0, 0, 0.5); font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif; }
+.date-picker-dialog { position: fixed; width: min(370px, calc(100vw - 28px)); max-height: min(90dvh, 590px); margin: auto; padding: 20px; overflow-y: auto; border: 1px solid #44404e; border-radius: 22px; background: #1d1c22; color: #f0eef5; box-shadow: 0 24px 90px rgba(0, 0, 0, 0.5); font-family: inherit; }
 .date-picker-dialog::backdrop { background: rgba(8, 7, 12, 0.7); backdrop-filter: blur(5px); }
 .date-picker-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
 .date-picker-header h2 { margin: 5px 0 0; font-size: 20px; font-weight: 500; letter-spacing: -0.5px; }
@@ -976,18 +975,12 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .finance-due li > span:first-child { overflow-wrap: anywhere; }
 .finance-due li > span:nth-child(2) { color: #aaaeb7; }
 
-.home-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.home-plan-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.home-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .home-plan-panel { min-width: 0; padding: 1rem; }
 .home-panel-title { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .home-panel-title :is(h2,h3) { margin: 0; font-size: 1rem; }
 .home-panel-title button { min-height: 44px; }
-.home-plan-panel p, .home-budget small, .home-payment-list small, .notification-list small { color: #aaaeb7; }
-.home-budget { display: grid; gap: .55rem; margin-block: .65rem; }
-.home-budget > div { display: flex; align-items: baseline; gap: .5rem; flex-wrap: wrap; }
-.home-budget strong { font-size: clamp(1.2rem, 4vw, 1.65rem); }
-.home-budget span { color: #aaaeb7; }
-.home-budget progress { width: 100%; height: .65rem; accent-color: var(--red); }
+.home-plan-panel p, .home-payment-list small, .notification-list small { color: #aaaeb7; }
 .home-payment-list, .notification-list { list-style: none; margin: 0; padding: 0; }
 .home-payment-list li + li, .notification-list li + li { border-top: 1px solid var(--line); }
 .home-payment-list button { width: 100%; min-height: 48px; background: none; border: 0; padding: .55rem 0; display: flex; align-items: center; justify-content: space-between; gap: .75rem; text-align: left; cursor: pointer; }
@@ -1008,9 +1001,8 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   .sidebar .main-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .sidebar .nav-link { min-width: 0; min-height: 48px; }
   .main-column { padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
-  .home-plan-grid { grid-template-columns: minmax(0, 1fr); }
   .home-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .home-stats > :last-child { grid-column: 1 / -1; }
+
   .ledgerly-modal { inset: auto 0 0; margin: 0; max-width: none; max-height: min(92dvh, 100%); padding-bottom: env(safe-area-inset-bottom); }
 }
 
@@ -1424,3 +1416,42 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .plan-workspace .pc-actions button:last-child { background: var(--red-soft); color: #ff999c; }
 .plan-workspace .pc-month button[aria-pressed=true] { background: var(--red-soft); border-color: var(--red); }
 .plan-workspace .pc-controls button { padding: 0 6px; }
+
+.dashboard-panel { grid-template-columns: minmax(0, 1fr); }
+.home-stats .stat-card, .home-stats .stat-value, .home-stats .stat-note { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.home-stats .stat-note { color: #b9bac1; font-size: .78rem; }
+.home-stats .text-link { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.activity-calendar { margin: 0; }
+.activity-calendar button {
+  display: grid; place-items: center; min-height: 44px; min-width: 40px; padding: 0 8px;
+  color: var(--text); background: var(--panel-soft); border: 1px solid var(--line);
+  font: inherit; border-radius: 8px; cursor: pointer; transition: background .16s ease;
+}
+.activity-calendar button:hover { background: #303137; }
+.activity-calendar button:focus-visible { outline: 2px solid white; outline-offset: -2px; }
+.activity-calendar .pc-month button { min-width: 0; padding: 8px 0 0; height: clamp(48px, 5.1vw, 72px); }
+.activity-calendar button[aria-current] { background: var(--red-soft); border-color: var(--red); font-weight: 700; }
+.activity-calendar i.other { background: var(--blue); }
+.day-history > button { justify-self: start; min-height: 44px; display: flex; gap: 8px; align-items: center; }
+.day-history h2 { margin: 0; font-size: 1rem; }
+.income-preference { padding: 16px; display: flex; gap: 12px; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); }
+.income-preference label { font-size: .9rem; font-weight: 600; }
+.income-preference small { display: block; font-weight: 400; color: #acaeb6; margin-top: 5px; }
+.income-preference select {
+  color-scheme: dark; color: var(--text); background: var(--panel-soft); border: 1px solid #41424a;
+  border-radius: 8px; padding: 10px; font: inherit; min-height: 44px; min-width: 0; max-width: 100%;
+}
+.income-preference select { width: min(46%, 340px); font-size: .9rem; }
+.home-panel-title { flex-wrap: wrap; gap: 8px; }
+@media (prefers-reduced-motion: no-preference) {
+  .dashboard-panel { animation: dashboard-enter .19s ease-out; }
+  @keyframes dashboard-enter { from { opacity: .3; transform: translateY(6px); } }
+}
+@media (max-width: 540px) {
+  .income-preference { align-items: stretch; flex-direction: column; }
+  .income-preference select { width: 100%; }
+  .activity-calendar .pc-key { gap: 8px; font-size: 11px; }
+  .activity-calendar .pc-month button span { gap: 2px; }
+  .activity-calendar i { width: 7px; height: 7px; }
+  .home-stats .stat-note, .home-stats .text-link { font-size: 11px; }
+}

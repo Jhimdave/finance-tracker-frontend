@@ -5,7 +5,7 @@ import DialogShell from "../ui/DialogShell.jsx";
 import FinanceActivityList from "./FinanceActivityList.jsx";
 import { buildFinanceActivity } from "../utils/financeActivity.js";
 
-export default function NotificationBell({ session, transactions, warnings, accounts, planData, onOpen, onPlan, onHistory }) {
+export default function NotificationBell({ session, transactions, accounts, planData, onOpen, onPlan, onHistory }) {
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState(null);
   const [error, setError] = useState("");
@@ -62,9 +62,6 @@ export default function NotificationBell({ session, transactions, warnings, acco
         <FinanceActivityList items={feed.slice(0, limit)} onOpenItem={() => setOpen(false)} busy={busy}
           onRead={(reminder) => markRead([reminder], !reminder.read_at)} />
         {feed.length > limit && <button className="text-link" type="button" onClick={() => setLimit(feed.length)}>View full activity</button>}
-        {warnings.map((row) => <button key={row.id} className="text-link" type="button" onClick={() => { setOpen(false); onPlan("budgets"); }}>
-          Weekly {row.currency} budget {row.over ? "exceeded" : "nearly spent"}
-        </button>)}
       </div>
     </DialogShell>}
   </>;

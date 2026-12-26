@@ -1,74 +1,109 @@
-﻿import { useState } from "react";
-import { ArrowDownLeft, ArrowUpRight, TrendingUp } from "lucide-react";
-
-import DatePicker from "../ui/DatePicker.jsx";
-import PeriodFilter, { periodDescriptions } from "../ui/PeriodFilter.jsx";
+﻿import { useMemo, useRef, useState } from "react";
+import { ArrowDownLeft, ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";
 import StatCard from "../ui/StatCard.jsx";
 import TransactionList from "../components/TransactionList.jsx";
-import { filterTransactionsByPeriod, formatDate, formatMoney, getManilaDateKey, groupAmountsByCurrency, isDebtPayment, isLentFunds, isOrdinaryIncome, isTransfer } from "../utils/finance.js";
+import { dashboardActivity } from "../utils/dashboard.js";
+import { formatDate, formatMoney, getCalendarCells, getManilaDateKey, groupAmountsByCurrency,
+  isOrdinaryIncome, isTransfer, isBorrowedFunds, isLentFunds, isDebtPayment, toDateKey } from "../utils/finance.js";
 
-function CurrencySummary({ values }) {
-  if (!values.length) return "—";
-  if (values.length === 1) return formatMoney(values[0].amount, values[0].currency);
-  return <span className="multi-currency-value">{values.map(({ currency, amount }) => <span key={currency}>{formatMoney(amount, currency)}</span>)}</span>;
+function indicator(row) {
+  if (isOrdinaryIncome(row)) return "Income";
+  if (isTransfer(row) || isBorrowedFunds(row) || isLentFunds(row) || isDebtPayment(row)) return "Other";
+  return "Expense";
 }
 
-export default function HomePage({ accounts, transactions, onNavigate, planning, selectedDate = "", onSelectDate, onAddTransaction }) {
-  const now = new Date();
-  const today = getManilaDateKey(now);
-  const [period, setPeriod] = useState(() => selectedDate && selectedDate !== today ? "day" : "today");
-  const entryDate = selectedDate || today;
-  const viewingDay = period === "day" && selectedDate;
-  const activity = viewingDay ? transactions.filter((item) => getManilaDateKey(item.date) === selectedDate) : filterTransactionsByPeriod(transactions, period);
-  const recent = period === "today" ? transactions : activity;
-  const income = groupAmountsByCurrency(activity.filter(isOrdinaryIncome), accounts);
-  const expenses = groupAmountsByCurrency(activity.filter((item) => (
-    !item.is_income && !isTransfer(item) && !isLentFunds(item) && !isDebtPayment(item)
-  )), accounts);
-  const currencies = [...new Set(accounts.map((account) => account.currency || "PHP"))];
-  const fillEmpty = (values) => values.length ? values : currencies.map((currency) => ({ currency, amount: 0 }));
-  const net = [...new Set([...income, ...expenses].map((item) => item.currency))].map((currency) => ({
-    currency,
-    amount: (income.find((item) => item.currency === currency)?.amount || 0) - (expenses.find((item) => item.currency === currency)?.amount || 0),
-  }));
-  const periodLabel = viewingDay ? formatDate(selectedDate) : periodDescriptions[period];
-  const todayLabel = new Intl.DateTimeFormat(undefined, {
-    weekday: "long", month: "long", day: "numeric", timeZone: "Asia/Manila",
-  }).format(new Date(`${viewingDay ? selectedDate : today}T00:00:00+08:00`));
-  function changePeriod(next) {
-    setPeriod(next);
-    onSelectDate?.("");
+export default function HomePage({ accounts, transactions, incomeAccount, planning, selectedDate,
+  onSelectDate, onAddTransaction, onNavigate, onEdit, onDelete }) {
+  const today = getManilaDateKey();
+  const [monthKey, setMonth] = useState(today.slice(0, 7));
+  const [year, month] = monthKey.split("-").map(Number);
+  const title = new Date(year, month - 1, 1).toLocaleDateString("en", { month: "long", year: "numeric" });
+  const { days, expenses, income } = useMemo(() => dashboardActivity(transactions, incomeAccount?.id, today),
+    [transactions, incomeAccount, today]);
+  const totals = groupAmountsByCurrency(expenses, accounts);
+  const previous = useRef(null);
+  const back = useRef(null);
+  function move(offset) {
+    const date = new Date(year, month - 1 + offset, 1);
+    setMonth(toDateKey(date.getFullYear(), date.getMonth(), 1).slice(0, 7));
   }
-
-  return (
-    <main className="page-content home-content">
-      <div className="home-toolbar">
-        <div><span className="section-eyebrow">YOUR DAILY OVERVIEW</span><h2>{todayLabel}</h2></div>
-        <div className="home-date-controls">
-          <DatePicker compact label="View a day" value={entryDate} transactions={transactions} onChange={(date) => { onSelectDate?.(date); setPeriod(date === today ? "today" : "day"); }} />
-          <PeriodFilter value={period} onChange={changePeriod} />
-        </div>
-      </div>
-      <div className="day-entry-bar">
-        <div><strong>{entryDate === today ? "Add to today" : `Add to ${formatDate(entryDate)}`}</strong><span>{entryDate === today ? "Record something as it happens." : "Catch up on this day. The date is filled in for you."}</span></div>
-        <div className="day-entry-actions"><button className="day-entry-expense" onClick={() => onAddTransaction?.(false, entryDate)} type="button"><ArrowUpRight size={17} /> Add expense</button><button className="day-entry-income" onClick={() => onAddTransaction?.(true, entryDate)} type="button"><ArrowDownLeft size={17} /> Add income</button></div>
-      </div>
-      <section className="stats-grid home-stats" aria-label={`${periodLabel} financial summary`}>
-        <StatCard icon={ArrowUpRight} label={period === "today" ? "Today's expenses" : "Expenses"} note={periodLabel} tone="red" value={<CurrencySummary values={fillEmpty(expenses)} />} />
-        <StatCard icon={ArrowDownLeft} label={period === "today" ? "Today's income" : "Income"} note={periodLabel} tone="green" value={<CurrencySummary values={fillEmpty(income)} />} />
-        <StatCard icon={TrendingUp} label="Net cash flow" note="Income minus expenses" tone="blue" value={<CurrencySummary values={fillEmpty(net)} />} />
-      </section>
-      {planning}
-      <section className="home-recent">
-        <article className="panel transactions-panel">
-          <div className="panel-heading">
-            <div><h2>{period === "today" ? "Recent transactions" : periodLabel + " activity"}</h2><p>Income, borrowed funds, money lent, expenses and transfers, organized by day</p></div>
-            <button className="text-link" onClick={() => onNavigate("transactions", viewingDay ? selectedDate : "")} type="button">History →</button>
+  function showDay(date, button) {
+    previous.current = { button, scroll: window.scrollY };
+    onSelectDate(date);
+    requestAnimationFrame(() => {
+      window.scrollTo(0, 0);
+      back.current?.focus({ preventScroll: true });
+    });
+  }
+  function returnHome() {
+    onSelectDate("");
+    requestAnimationFrame(() => {
+      previous.current?.button.focus({ preventScroll: true });
+      window.scrollTo(0, previous.current?.scroll || 0);
+    });
+  }
+  const actions = <div className="day-entry-actions">
+    <button className="day-entry-expense" onClick={() => onAddTransaction(false, selectedDate || today)} type="button"><ArrowUpRight size={17} /> Add expense</button>
+    <button className="day-entry-income" onClick={() => onAddTransaction(true, selectedDate || today)} type="button"><ArrowDownLeft size={17} /> Add income</button>
+  </div>;
+  const entries = days.get(selectedDate) || [];
+  return <>
+    <div hidden={Boolean(selectedDate)}>
+      <main className="page-content home-content dashboard-panel">
+        <section className="stats-grid home-stats" aria-label="Financial summary">
+          <StatCard icon={ArrowUpRight} label="Today's Expenses" tone="red" note={formatDate(today)}
+            value={totals.length ? <span className="multi-currency-value">{totals.map(row =>
+              <span key={row.currency}>{formatMoney(row.amount, row.currency)}</span>)}</span>
+              : formatMoney(0, accounts[0]?.currency)} />
+          <StatCard icon={ArrowDownLeft} label="Month's Budget" tone="green"
+            note={<button className="text-link" type="button" onClick={() => onNavigate("wallet")}>
+              {incomeAccount ? incomeAccount.account_name + " · Change" : "Add a wallet account"}</button>}
+            value={incomeAccount ? formatMoney(income, incomeAccount.currency) : "—"} />
+        </section>
+        <section className="panel payment-calendar activity-calendar" aria-label="Transaction calendar">
+          <div className="pc-bar">
+            <h2>Transactions</h2>
+            <div className="pc-controls">
+              <button type="button" aria-label="Previous month" onClick={() => move(-1)}><ChevronLeft size={18} /></button>
+              <strong aria-live="polite">{title}</strong>
+              <button type="button" aria-label="Next month" onClick={() => move(1)}><ChevronRight size={18} /></button>
+              <button type="button" onClick={() => setMonth(today.slice(0, 7))}>Today</button>
+            </div>
           </div>
-          <TransactionList accounts={accounts} limit={8} transactions={recent} groupByDay emptyMessage={`No activity ${viewingDay ? "on this day" : period === "today" ? "yet" : "in this period"}`} />
-          {recent.length > 8 && <button className="panel-footer-link" onClick={() => onNavigate("transactions", viewingDay ? selectedDate : "")} type="button">Showing the latest 8 entries · Open history →</button>}
+          <div className="pc-key"><span><i /> Expense</span><span><i className="settled" /> Income</span><span><i className="other" /> Other activity</span></div>
+          <div className="pc-month">
+            {["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(day => <small key={day}>{day}</small>)}
+            {getCalendarCells(year, month - 1).map((day, index) => {
+              if (!day) return <span key={index} />;
+              const date = toDateKey(year, month - 1, day);
+              const rows = days.get(date) || [];
+              const flags = new Set(rows.map(indicator));
+              return <button key={date} type="button" aria-current={date === today ? "date" : undefined}
+                aria-label={[formatDate(date), rows.length + " transactions", ...flags].join(", ")}
+                onClick={event => showDay(date, event.currentTarget)}>
+                {day}<span>{flags.has("Expense") && <i />}{flags.has("Income") && <i className="settled" />}
+                  {flags.has("Other") && <i className="other" />}</span>
+              </button>;
+            })}
+          </div>
+        </section>
+        {planning}
+        <div className="day-entry-bar"><strong>Today</strong>{actions}</div>
+        <article className="panel transactions-panel">
+          <div className="panel-heading"><h2>Recent transactions</h2>
+            <button className="text-link" type="button" onClick={() => onNavigate("transactions")}>History →</button></div>
+          <TransactionList accounts={accounts} transactions={transactions} limit={8} groupByDay emptyMessage="No activity yet" />
         </article>
-      </section>
-    </main>
-  );
+      </main>
+    </div>
+    {selectedDate && <main className="page-content dashboard-panel day-history">
+      <button className="text-link" type="button" ref={back} onClick={returnHome}><ArrowLeft size={18} /> Back to calendar</button>
+      <div className="day-entry-bar"><h2>{formatDate(selectedDate)}</h2>{actions}</div>
+      <article className="panel transactions-panel">
+        <div className="panel-heading"><h2>Transactions ({entries.length})</h2></div>
+        <TransactionList accounts={accounts} transactions={entries} groupByDay onEdit={onEdit} onDelete={onDelete}
+          emptyMessage="No transactions on this date." />
+      </article>
+    </main>}
+  </>;
 }
