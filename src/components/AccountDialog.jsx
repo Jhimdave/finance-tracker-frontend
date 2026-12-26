@@ -49,7 +49,7 @@ export default function AccountDialog({ account, hasTransactions, initialCurrenc
         <div className="form-row">
           <label className="field">
             <span>Currency</span>
-            <input className="form-control currency-input" disabled={Boolean(account && hasTransactions)} maxLength="3" name="currency" onChange={updateField} pattern="[A-Za-z]{3}" required title="Enter a three-letter currency code, such as PHP or USD." value={form.currency} />
+            <input className="form-control currency-input" maxLength="3" name="currency" onChange={updateField} pattern="[A-Za-z]{3}" required title="Enter a three-letter currency code, such as PHP or USD." value={form.currency} />
           </label>
           {!account && (
             <label className="field">
@@ -58,7 +58,7 @@ export default function AccountDialog({ account, hasTransactions, initialCurrenc
             </label>
           )}
         </div>
-        {account && hasTransactions && <p className="form-hint">Currency is locked while this account has transactions so history stays accurate.</p>}
+        {account && hasTransactions && <p className="form-hint">Changing currency also relabels past transactions, linked debts, loans and debt schedules. Amounts stay the same.</p>}
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="dialog-actions">
           <button className="button button-primary" disabled={saving} type="submit">{saving ? "Saving..." : account ? "Save changes" : "Create account"}</button>

@@ -240,12 +240,12 @@ export default function App() {
     return operation;
   }
 
-  function cacheLedgerChange(before, after, transferDestination, beforeTransferDestination) {
+  function cacheLedgerChange(before, after, transfer, previousTransfer) {
     if (!before && cachedTransactionIds.current.has(after.id)) return;
     if (after) cachedTransactionIds.current.add(after.id);
     else cachedTransactionIds.current.delete(before.id);
     setSpendingVersion((version) => version + 1);
-    setAccounts((current) => applyLedgerChange(current, before, after, transferDestination, beforeTransferDestination));
+    setAccounts((current) => applyLedgerChange(current, before, after, transfer, previousTransfer));
     setTransactions((current) => sortTransactions(after
       ? upsert(current, after)
       : current.filter((item) => item.id !== before.id)));
@@ -276,13 +276,14 @@ export default function App() {
           transaction_id: saved.id,
           source_account_id: result.source_account_id ?? payload.account_id,
           destination_account_id: result.destination_account_id ?? payload.destination_account_id,
+          destination_amount: result.destination_amount,
           memo: result.memo ?? payload.description,
         };
         setTransfers((current) => [
           ...current.filter((item) => item.transaction_id !== saved.id),
           nextTransfer,
         ]);
-        cacheLedgerChange(before, saved, nextTransfer.destination_account_id, beforeTransfer?.destination_account_id);
+        cacheLedgerChange(before, saved, nextTransfer, beforeTransfer);
         notifySaved(transactionId ? "Transfer updated." : "Transfer completed.");
       },
     );
@@ -340,6 +341,10 @@ export default function App() {
     return runMutation(
       () => accountId ? updateAccount(session, accountId, payload) : createAccount(session, payload),
       (saved) => {
+        if (accountId && accounts.find((item) => item.id === accountId)?.currency !== saved.currency) {
+          setPlanVersion((version) => version + 1);
+          setSpendingVersion((version) => version + 1);
+        }
         setAccounts((current) => upsert(current, saved).sort((first, second) => first.id - second.id));
         if (!accountId) setHiddenBalances((current) => new Set([...current, saved.id]));
         notifySaved(accountId ? "Account updated." : "Account created.");

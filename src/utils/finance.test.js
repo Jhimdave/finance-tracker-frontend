@@ -58,3 +58,33 @@ test("money lent stays out of ordinary expense summaries and has a distinct acti
   assert.deepEqual([...getDailyExpenseTotals([lent, expense], accounts, "PHP")], [["2027-02-01", 25]]);
   assert.deepEqual(groupActivityByCategory([lent, expense], accounts).map(({ type }) => type), ["lent", "expense"]);
 });
+
+import { requiresPayment } from "./planMetrics.js";
+import { paymentDays } from "./paymentCalendar.js";
+
+test("payment calendar follows confirmed balances and distinguishes mixed days", () => {
+  const date = "2026-03-11";
+  const debt = { id: 1, next_due_date: date, remaining_principal: "0", accrued_interest: "1" };
+  const plan = { debts: [debt], loans: [{ due_on: date, status: "paid" }], rules: [], occurrences: [] };
+  const flags = () => paymentDays(plan).get(date).map(row => row.paid);
+  assert.deepEqual(flags(), [false, true]);
+  debt.accrued_interest = "0";
+  assert.deepEqual(flags(), [true, true]);
+  plan.rules.push({ id: 2, debt_id: 1 });
+  plan.occurrences.push({ rule_id: 2, due_on: date, amount: "25", paid_amount: "10" },
+    { rule_id: 2, due_on: date, status: "skipped" });
+  assert.deepEqual(flags(), [false, true]);
+  plan.occurrences[0].paid_amount = "25";
+  assert.deepEqual(flags(), [true, true]);
+});
+
+test("outstanding debts include unpaid interest and leave settled calendar entries intact", () => {
+  const date = "2026-04-12";
+  const settled = { next_due_date: date, status: "principal_paid", remaining_principal: "0", accrued_interest: "0.00" };
+  const interest = { ...settled, accrued_interest: "0.01" };
+  const active = { ...settled, status: "active", remaining_principal: "8" };
+  const debts = [settled, interest, active, { ...active, status: "archived" }];
+  assert.deepEqual(debts.filter(requiresPayment), [interest, active]);
+  const days = paymentDays({ debts, loans: [], occurrences: [], rules: [] });
+  assert.deepEqual(days.get(date).map(item => item.paid), [true, false, false]);
+});

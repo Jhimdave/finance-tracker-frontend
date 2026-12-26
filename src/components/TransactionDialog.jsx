@@ -38,11 +38,13 @@ export default function TransactionDialog({ transaction, transfer, accounts, ini
     ? accounts.filter((account) => account.currency === transactionCurrency)
     : accounts;
   const initialAccount = accountOptions.find((account) => String(account.id) === initialAccountId);
-  const initialDestination = accounts.find((account) => String(account.id) !== initialAccountId && account.currency === initialAccount?.currency);
+  const initialDestination = accounts.find((account) => String(account.id) !== initialAccountId && account.currency === initialAccount?.currency)
+    ?? accounts.find((account) => String(account.id) !== initialAccountId);
   const [form, setForm] = useState(() => ({
     account_id: initialAccountId,
     destination_account_id: String(transfer?.destination_account_id ?? initialDestination?.id ?? ""),
     amount: transaction?.amount ?? "",
+    destination_amount: transfer?.destination_amount ?? (editingTransfer ? transaction.amount : ""),
     category: transaction?.category?.trim() || (initialIncome ? "Salary" : "Food"),
     description: transaction?.description ?? "",
     date: transaction ? manilaDateTimeInput(transaction.date) : manilaDateTimeInput(new Date(), initialDate),
@@ -56,7 +58,9 @@ export default function TransactionDialog({ transaction, transfer, accounts, ini
     ? [form.category, ...categoryOptions]
     : categoryOptions;
   const selectedAccount = (editingTransfer ? accounts : accountOptions).find((account) => String(account.id) === form.account_id);
-  const destinationAccounts = accounts.filter((account) => account.currency === selectedAccount?.currency && String(account.id) !== form.account_id);
+  const destinationAccounts = accounts.filter((account) => String(account.id) !== form.account_id);
+  const destination = destinationAccounts.find((account) => String(account.id) === form.destination_account_id);
+  const crossCurrency = isTransfer && destination && selectedAccount?.currency !== destination.currency;
   const canTransfer = destinationAccounts.length > 0;
   const selectedType = isTransfer ? "transfer" : form.is_income ? "income" : "expense";
   const { available, exceedsBalance } = getBalanceValidation({
@@ -66,6 +70,7 @@ export default function TransactionDialog({ transaction, transfer, accounts, ini
     isIncome: form.is_income,
     isTransfer,
     transferDestinationId: editingTransfer ? transfer?.destination_account_id : undefined,
+    transferDestinationAmount: transfer?.destination_amount,
   });
   const balanceMessage = exceedsBalance
     ? `Amount exceeds the available balance of ${formatMoney(available, selectedAccount?.currency)}.`
@@ -81,11 +86,12 @@ export default function TransactionDialog({ transaction, transfer, accounts, ini
       if (!selectedAccount) throw new Error("Choose an account.");
       if (exceedsBalance) throw new Error(balanceMessage);
       if (isTransfer) {
-        const destination = destinationAccounts.find((account) => String(account.id) === form.destination_account_id);
-        if (!selectedAccount || !destination) throw new Error("Choose two accounts with the same currency.");
+        if (!destination) throw new Error("Choose two different accounts.");
+        if (crossCurrency && !(Number(form.destination_amount) > 0)) throw new Error("Enter the amount received.");
         await onTransfer({
           account_id: Number(form.account_id),
           destination_account_id: Number(form.destination_account_id),
+          ...(crossCurrency && { destination_amount: String(form.destination_amount) }),
           amount: String(form.amount),
           description: `Transfer from ${selectedAccount.account_name} to ${destination.account_name}`.slice(0, 160),
           date: manilaDateTimeToIso(form.date),
@@ -109,7 +115,11 @@ export default function TransactionDialog({ transaction, transfer, accounts, ini
 
   function updateField(event) {
     const { name, value } = event.target;
-    setForm((current) => ({ ...current, [name]: name === "amount" ? value.replace(/,/g, ".") : value }));
+    setForm((current) => ({
+      ...current,
+      ...(name === "destination_account_id" && current[name] !== value && { destination_amount: "" }),
+      [name]: name === "amount" || name === "destination_amount" ? value.replace(/,/g, ".") : value,
+    }));
   }
 
   function selectType(isIncome) {
@@ -131,17 +141,13 @@ export default function TransactionDialog({ transaction, transfer, accounts, ini
 
   function updateSourceAccount(event) {
     const accountId = event.target.value;
-    const sourceAccount = accounts.find((account) => String(account.id) === accountId);
-    const destinationAccount = accounts.find((account) => (
-      account.currency === sourceAccount?.currency
-      && String(account.id) !== accountId
-      && String(account.id) === form.destination_account_id
-    )) || accounts.find((account) => account.currency === sourceAccount?.currency && String(account.id) !== accountId);
+    if (accountId === form.account_id) return;
 
     setForm((current) => ({
       ...current,
       account_id: accountId,
-      destination_account_id: String(destinationAccount?.id ?? ""),
+      destination_account_id: current.destination_account_id === accountId ? current.account_id : current.destination_account_id,
+      destination_amount: "",
     }));
   }
 
@@ -151,7 +157,7 @@ export default function TransactionDialog({ transaction, transfer, accounts, ini
         ? "Amount changes adjust the account balance only. Debt principal will not change."
         : lentFunds ? "Moving this entry also moves its loan. Account changes do not change the loan principal or repayment history."
         : editingTransfer ? "Update the accounts, amount, or date of this transfer."
-        : transaction ? "Update the details of this transaction." : isTransfer ? "Move money between accounts in the same currency." : "Record income or an expense in an account."}
+        : transaction ? "Update the details of this transaction." : isTransfer ? "Move money between your accounts." : "Record income or an expense in an account."}
       onClose={onClose}
       className="transaction-dialog"
       title={borrowedFunds ? "Edit borrowed funds" : lentFunds ? "Edit money lent" : editingTransfer ? "Edit transfer" : transaction ? "Edit transaction" : isTransfer ? "New transfer" : "New transaction"}
@@ -171,7 +177,7 @@ export default function TransactionDialog({ transaction, transfer, accounts, ini
           ))}
         </div>}
         <label className="transaction-amount-field">
-          <span>Amount</span>
+          <span>{crossCurrency ? "Amount sent" : "Amount"}</span>
           <div className="transaction-amount-input">
             <span aria-hidden="true">{selectedAccount?.currency || "PHP"}</span>
             <span className="transaction-amount-value" style={{ "--amount-length": Math.max(String(form.amount).length, 4) }}>
@@ -188,9 +194,18 @@ export default function TransactionDialog({ transaction, transfer, accounts, ini
               <AccountSelect label="From" accounts={accounts} name="account_id" onChange={updateSourceAccount} value={form.account_id} />
               <AccountSelect label="To" accounts={destinationAccounts} disabled={!canTransfer} name="destination_account_id" onChange={updateField} value={form.destination_account_id} />
             </div>
+            {crossCurrency && (
+              <label className="field">
+                <span>Amount received ({destination.currency})</span>
+                <input className="form-control" autoComplete="off" inputMode="decimal" name="destination_amount"
+                  onChange={updateField} pattern="[0-9]{1,10}([.][0-9]{1,2})?" placeholder="0.00" required
+                  title="Enter a positive amount with up to two decimal places." value={form.destination_amount} />
+                <small className="form-hint">Enter the actual credit after conversion and fees.</small>
+              </label>
+            )}
             {!canTransfer && (
               <div className="inline-notice" role="status">
-                Add another account with the same currency to transfer funds.
+                Add another account to transfer funds.
                 <button className="text-link" onClick={() => onCreateAccount(selectedAccount?.currency)} type="button">Add account</button>
               </div>
             )}
@@ -231,7 +246,7 @@ export default function TransactionDialog({ transaction, transfer, accounts, ini
               </div>
             </fieldset>}
             <div className="form-row transaction-meta-row">
-              <AccountSelect label="Account" accounts={accountOptions} name="account_id" onChange={updateField} value={form.account_id} />
+              <AccountSelect label="Account" accounts={accountOptions} name="account_id" onChange={updateSourceAccount} value={form.account_id} />
               <label className="field transaction-date-field"><span>Date and time (Manila)</span><input className="form-control" name="date" onChange={updateField} required type="datetime-local" value={form.date} /></label>
             </div>
           </>

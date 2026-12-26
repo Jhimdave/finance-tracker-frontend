@@ -716,6 +716,14 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 
 .wallet-content { max-width: none; }
 .wallet-heading-actions, .wallet-scroll-controls { display: flex; align-items: center; gap: 8px; }
+.wallet-accounts-panel .panel-heading { flex-wrap: wrap; }
+.wallet-accounts-panel .wallet-heading-actions { column-gap: 16px; }
+.wallet-heading-actions .text-link { min-height: 44px; }
+.wallet-card-settings { padding: 0; margin: 0; min-width: 0; }
+.wallet-card-settings li { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 44px); align-items: center; padding: 6px 0; border-bottom: 1px solid #33353c; }
+.wallet-card-settings .account-details strong { white-space: normal; overflow-wrap: anywhere; }
+.wallet-card-settings button { width: 44px; height: 44px; justify-content: center; }
+.wallet-card-settings button:disabled { opacity: .3; }
 .wallet-scroll-controls .icon-button { width: 44px; height: 44px; border: 1px solid #33353c; }
 .wallet-accounts-panel .account-card-track { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(260px, calc((100% - (var(--account-columns) - 1) * 14px) / var(--account-columns))); gap: 14px; padding: 4px 20px 20px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scroll-padding-inline: 20px; scrollbar-width: thin; scrollbar-color: #55515d transparent; }
 .wallet-accounts-panel .account-card-track .account-card { min-height: 172px; align-content: space-between; gap: 22px 10px; margin: 0; padding: 20px; border: 1px solid color-mix(in srgb, currentColor 15%, transparent); border-radius: 16px; scroll-snap-align: start; background-image: radial-gradient(ellipse at 95% 0%, rgba(255, 255, 255, 0.045), transparent 65%); }
@@ -1375,3 +1383,44 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .plan-debt-toggle button:not(.selected):hover { color: #e4e4e8; }
 .plan-form-dialog .plan-debt-toggle { width: min(100%, 260px); justify-self: center; }
 .plan-form-dialog .plan-debt-toggle button { font-size: 12.5px; }
+
+.payment-calendar { padding: clamp(10px, 2vw, 22px); font-size: 14px; grid-column: 1 / -1; }
+.payment-calendar h2 { margin: 0; font-size: 18px; }
+.pc-bar, .pc-controls, .pc-key, .pc-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pc-bar, .pc-row { justify-content: space-between; }
+.pc-controls { gap: 4px; }
+.pc-controls strong { min-width: 8.5em; text-align: center; }
+.plan-workspace .payment-calendar button { display: grid; place-items: center; min-height: 44px; min-width: 40px; padding: 0 10px; background: var(--panel-soft); border: 1px solid var(--line); border-radius: 8px; color: var(--text); font: inherit; cursor: pointer; }
+.plan-workspace .payment-calendar button:hover { border-color: var(--muted); }
+.payment-calendar button:focus-visible { outline: 2px solid white; outline-offset: -3px; }
+.payment-calendar small, .payment-calendar p, .pc-key { color: #b7b9c1; font-size: 13px; }
+.pc-key { margin: 14px 0; gap: 16px; }
+.pc-month { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 5px; text-align: center; }
+.pc-month small { padding-block: 6px; }
+.plan-workspace .pc-month button { min-width: 0; padding: 0; height: clamp(48px, 6vw, 78px); grid-template-rows: 1fr 12px; padding-top: 7px; }
+.plan-workspace .pc-month button[aria-current] { color: #ff8589; font-weight: 800; }
+.pc-month button span { display: flex; gap: 4px; align-self: start; }
+.payment-calendar i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--red); }
+.payment-calendar i.settled { background: var(--green); }
+.pc-row { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.pc-row > div:first-child { flex: 1 1 40%; overflow-wrap: anywhere; }
+.pc-row > div:nth-child(2) { text-align: right; }
+.pc-row small { display: block; margin-top: 4px; }
+.pc-row > small { flex-basis: 100%; }
+.pc-row .settled { color: var(--green); }
+.pc-row .outstanding { color: #ff8589; }
+@media (max-width: 540px) {
+  .pc-month { gap: 2px; }
+  .pc-controls { width: 100%; justify-content: space-between; font-size: 13px; }
+  .pc-controls button { padding: 0 6px; }
+  .pc-row button { width: 100%; }
+  .pc-key { font-size: 12px; gap: 10px; }
+}
+
+.payment-calendar .pc-dialog { max-height: 90dvh; overflow-y: auto; }
+.pc-details { padding: 0 18px 18px; }
+.pc-actions { display: flex; flex-wrap: wrap; gap: 8px; flex-basis: 100%; justify-content: flex-end; }
+.plan-workspace .pc-dialog .icon-button { background: transparent; border: 0; }
+.plan-workspace .pc-actions button:last-child { background: var(--red-soft); color: #ff999c; }
+.plan-workspace .pc-month button[aria-pressed=true] { background: var(--red-soft); border-color: var(--red); }
+.plan-workspace .pc-controls button { padding: 0 6px; }

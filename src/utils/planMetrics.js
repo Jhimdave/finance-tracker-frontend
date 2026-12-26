@@ -1,6 +1,11 @@
 import { cents } from "./ledgerCache.js";
 import { isBorrowedFunds, isDebtPayment, isLentFunds } from "./finance.js";
 
+export function requiresPayment(debt) {
+  return debt.status !== "archived"
+    && (cents(debt.remaining_principal) > 0n || cents(debt.accrued_interest) > 0n);
+}
+
 export function ledgerTotals(rows, accounts, payments, debts = [], matches = () => true) {
   const accountsById = new Map(accounts.map((account) => [account.id, account]));
   const debtsById = new Map(debts.map((debt) => [debt.id, debt]));

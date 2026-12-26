@@ -15,10 +15,11 @@ test("cache applies exact cents for creates, edits, moves, deletes and transfers
   assert.deepEqual(edited.map(({ balance }) => balance), ["100.02", "12.28"]);
   assert.deepEqual(applyLedgerChange(edited, moved, null), accounts);
   const transfer = { account_id: 1, is_income: true, amount: "1.23" };
-  const transferred = applyLedgerChange(accounts, null, transfer, 2);
+  const original = { destination_account_id: 2 };
+  const transferred = applyLedgerChange(accounts, null, transfer, original);
   assert.deepEqual(transferred.map(({ balance }) => balance), ["98.79", "13.26"]);
   const editedTransfer = { account_id: 2, is_income: true, amount: "2.50" };
-  assert.deepEqual(applyLedgerChange(transferred, transfer, editedTransfer, 1, 2).map(({ balance }) => balance), ["102.52", "9.53"]);
+  assert.deepEqual(applyLedgerChange(transferred, transfer, editedTransfer, { destination_account_id: 1 }, original).map(({ balance }) => balance), ["102.52", "9.53"]);
   assert.equal(getBalanceValidation({
     account: { id: 1, balance: "98.79" },
     transaction: transfer,
@@ -36,6 +37,21 @@ test("cache applies exact cents for creates, edits, moves, deletes and transfers
     transferDestinationId: 2,
   }).exceedsBalance, true);
   assert.equal(cents("1.2E-1"), 12n);
+});
+
+test("cross-currency edits reverse the original credit before swapping accounts", () => {
+  const accounts = [{ id: 1, balance: "100.00" }, { id: 2, balance: "20.00" }];
+  const sent = { account_id: 1, amount: "10.00" };
+  const transfer = { destination_account_id: 2, destination_amount: "319.25" };
+  const created = applyLedgerChange(accounts, null, sent, transfer);
+  assert.deepEqual(created.map((a) => a.balance), ["90.00", "339.25"]);
+  assert.equal(getBalanceValidation({
+    account: created[1], transaction: sent, amount: "20.01", isTransfer: true,
+    transferDestinationId: 2, transferDestinationAmount: transfer.destination_amount,
+  }).exceedsBalance, true);
+  const edited = applyLedgerChange(created, sent, { account_id: 2, amount: "16.00" },
+    { destination_account_id: 1, destination_amount: "0.50" }, transfer);
+  assert.deepEqual(edited.map((a) => a.balance), ["100.50", "4.00"]);
 });
 
 test("plan totals keep debt payments separate from account expenses", () => {
