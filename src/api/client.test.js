@@ -192,3 +192,70 @@ test("startup shares one restore request and logout deactivates the session", as
   await assert.rejects(getAccounts(session), { status: 401 });
   assert.equal(fetch.mock.callCount(), 2);
 });
+
+test("a stalled refresh times out, retries once and releases the startup request", async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  if (globalThis.navigator?.locks) {
+    context.mock.method(navigator.locks, "request", (_, options, perform) => perform());
+  }
+  const fetch = context.mock.method(globalThis, "fetch", (_, { signal }) =>
+    new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))));
+  const failed = assert.rejects(restoreSession(), { status: 408 });
+  context.mock.timers.tick(20000);
+  await new Promise(setImmediate);
+  context.mock.timers.tick(1000);
+  await new Promise(setImmediate);
+  context.mock.timers.tick(20000);
+  await failed;
+  assert.equal(fetch.mock.callCount(), 2);
+  fetch.mock.mockImplementation(async () => Response.json({ session_id: 1, access_token: "valid" }));
+  assert.equal((await restoreSession()).session_id, 1);
+});
+
+test("missing refresh cookies return to login without retries", async (context) => {
+  const fetch = context.mock.method(globalThis, "fetch", async () => new Response(null, { status: 401 }));
+  await assert.rejects(restoreSession(), { status: 401 });
+  assert.equal(fetch.mock.callCount(), 1);
+});
+
+test("a resource rejection after successful refresh does not expire the session", async (context) => {
+  const session = createSession({ access_token: "old", session_id: 1 }, () => assert.fail("Session expired"));
+  const fetch = context.mock.method(globalThis, "fetch", async (url) => url.endsWith("/auth/refresh")
+    ? Response.json({ access_token: "new", session_id: 1 }) : new Response(null, { status: 401 }));
+  await assert.rejects(getAccounts(session), { status: 401 });
+  assert.equal(session.active, true);
+  assert.equal(fetch.mock.callCount(), 3);
+});
+
+test("invalid refresh credentials expire concurrent requests once", async (context) => {
+  const expired = context.mock.fn();
+  const session = createSession({ access_token: "expired", session_id: 1 }, expired);
+  const fetch = context.mock.method(globalThis, "fetch", async () => new Response(null, { status: 401 }));
+  await Promise.all([getAccounts(session), getAccounts(session)].map((pending) =>
+    assert.rejects(pending, { status: 401 })));
+  assert.equal(expired.mock.callCount(), 1);
+  assert.equal(fetch.mock.callCount(), 3);
+});
+
+test("a late 401 does not repeat a refresh even if the JWT string is unchanged", async (context) => {
+  const payload = { access_token: "same-second", session_id: 1 };
+  const session = createSession(payload, () => assert.fail("Session expired"));
+  let release;
+  let reads = 0;
+  let refreshes = 0;
+  context.mock.method(globalThis, "fetch", async (url) => {
+    if (url.endsWith("/auth/refresh")) {
+      refreshes += 1;
+      return Response.json(payload);
+    }
+    reads += 1;
+    if (reads === 1) await new Promise((resolve) => { release = resolve; });
+    else if (reads > 2) return Response.json([]);
+    return new Response(null, { status: 401 });
+  });
+  const late = getAccounts(session);
+  await getAccounts(session);
+  release();
+  await late;
+  assert.equal(refreshes, 1);
+});

@@ -8,7 +8,28 @@ export class ApiError extends Error {
   }
 }
 
-async function send(path, { token, method = "GET", body, signal, sessionRequest = false, sessionId, paymentKey } = {}) {
+// Include lock acquisition and body reads in the same deadline as the request.
+async function send(path, options = {}) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), options.sessionRequest ? 20000 : 45000);
+  const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
+  try {
+    const perform = () => fetchPayload(path, { ...options, signal });
+    const locks = options.sessionRequest && globalThis.navigator?.locks;
+    if (locks) return await locks.request("ledgerly-session:" + API_BASE_URL, { signal }, perform);
+    return await perform();
+  } catch (error) {
+    if (controller.signal.aborted) throw new ApiError("The server took too long to respond. Please retry.", 408);
+    if (error instanceof TypeError && !signal.aborted) {
+      throw new ApiError("Unable to reach Ledgerly. Check your connection and retry.", 0);
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function fetchPayload(path, { token, method = "GET", body, signal, sessionRequest = false, sessionId, paymentKey } = {}) {
   const headers = new Headers();
   let requestBody = body;
 
@@ -66,23 +87,30 @@ export function createSession(payload, onExpired) {
   if (!payload?.access_token || !Number.isInteger(payload.session_id)) {
     throw new Error("The API returned an invalid session.");
   }
-  return { id: payload.session_id, accessToken: payload.access_token, active: true, onExpired };
-}
-
-function withSessionCookie(action) {
-  const locks = globalThis.navigator?.locks;
-  return locks ? locks.request(`ledgerly-session:${API_BASE_URL}`, action) : action();
+  return { id: payload.session_id, accessToken: payload.access_token, active: true, generation: 0, onExpired };
 }
 
 function refreshSession() {
-  return withSessionCookie(() => send("/auth/refresh", { method: "POST", sessionRequest: true }));
+  return send("/auth/refresh", { method: "POST", sessionRequest: true });
+}
+
+async function restoreWithRetry() {
+  try {
+    return await refreshSession();
+  } catch (error) {
+    // A sleeping API can take longer than one request to start. Only retry
+    // restoration, never login, logout or a financial write.
+    if (![0, 408, 502, 503, 504].includes(error.status)) throw error;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    return refreshSession();
+  }
 }
 
 let restoreRequest;
 
 export function restoreSession() {
   if (!restoreRequest) {
-    restoreRequest = refreshSession().finally(() => { restoreRequest = undefined; });
+    restoreRequest = restoreWithRetry().finally(() => { restoreRequest = undefined; });
   }
   return restoreRequest;
 }
@@ -92,6 +120,10 @@ async function request(path, { token, ...options } = {}) {
 
   const session = token;
   if (!session.active) throw expiredSession();
+  if (session.refreshRequest) await session.refreshRequest;
+  if (!session.active || session.signingOut) throw expiredSession();
+  options.signal?.throwIfAborted();
+  const generation = session.generation;
   const sentToken = session.accessToken;
   try {
     return await send(path, { ...options, token: sentToken });
@@ -100,19 +132,19 @@ async function request(path, { token, ...options } = {}) {
   }
 
   try {
-    if (session.accessToken === sentToken) {
+    if (session.generation === generation) {
       if (!session.refreshRequest) {
         session.refreshRequest = refreshSession().then((payload) => {
-          if (!session.active || payload?.session_id !== session.id) throw expiredSession();
-          if (!payload.access_token) throw new Error("The API returned an invalid session.");
+          if (!payload?.access_token || !Number.isInteger(payload.session_id)) {
+            throw new Error("The API returned an invalid session.");
+          }
+          if (!session.active || payload.session_id !== session.id) throw expiredSession();
+          session.generation += 1;
           session.accessToken = payload.access_token;
         }).finally(() => { session.refreshRequest = undefined; });
       }
       await session.refreshRequest;
     }
-    if (!session.active) throw expiredSession();
-    options.signal?.throwIfAborted();
-    return await send(path, { ...options, token: session.accessToken });
   } catch (error) {
     if (isUnauthorized(error) && session.active) {
       session.active = false;
@@ -120,15 +152,20 @@ async function request(path, { token, ...options } = {}) {
     }
     throw error;
   }
+
+  // A resource-specific 401 after a successful refresh does not revoke the cookie.
+  if (!session.active || session.signingOut) throw expiredSession();
+  options.signal?.throwIfAborted();
+  return send(path, { ...options, token: session.accessToken });
 }
 
 export async function signOut(session) {
   session.signingOut = true;
   try {
     await session.refreshRequest?.catch(() => {});
-    await withSessionCookie(() => send("/auth/logout", {
+    await send("/auth/logout", {
       method: "POST", sessionRequest: true, sessionId: session.id,
-    }));
+    });
     session.active = false;
   } finally {
     session.signingOut = false;
@@ -136,11 +173,11 @@ export async function signOut(session) {
 }
 
 export function login(email, password) {
-  return withSessionCookie(() => send("/auth/login", {
+  return send("/auth/login", {
     method: "POST",
     body: new URLSearchParams({ username: email, password }),
     sessionRequest: true,
-  }));
+  });
 }
 
 export function register(fullName, email, password) {

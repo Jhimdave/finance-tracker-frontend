@@ -37,6 +37,7 @@ import { getManilaDateKey, getRecentDateKeys, isBorrowedFunds, isDebtPayment, is
 export default function App() {
   const [session, setSession] = useState(null);
   const [restoringSession, setRestoringSession] = useState(true);
+  const [slowRestore, setSlowRestore] = useState(false);
   const [restoreError, setRestoreError] = useState("");
   const [signingOut, setSigningOut] = useState(false);
   const [user, setUser] = useState(null);
@@ -79,6 +80,8 @@ export default function App() {
   useEffect(() => {
     if (!restoringSession) return undefined;
     let cancelled = false;
+    setSlowRestore(false);
+    const slowTimer = setTimeout(() => setSlowRestore(true), 8000);
 
     restoreSession().then((payload) => {
       if (!cancelled) onAuthenticated(payload);
@@ -90,7 +93,10 @@ export default function App() {
       if (!cancelled) setRestoringSession(false);
     });
 
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      clearTimeout(slowTimer);
+    };
   }, [restoringSession]);
 
   useEffect(() => {
@@ -154,7 +160,12 @@ export default function App() {
   }, [accounts, search, selectedDate, transactions]);
 
   if (restoringSession || signingOut) {
-    return <div className="loading-state" role="status"><span className="loading-spinner" />{signingOut ? "Signing out…" : "Restoring your session…"}</div>;
+    return <div className="loading-state" role="status">
+      <span className="loading-spinner" />
+      {signingOut ? "Signing out\u2026" : slowRestore
+        ? "Still connecting to Ledgerly. This may take a moment."
+        : "Restoring your session\u2026"}
+    </div>;
   }
   if (restoreError) {
     return (
