@@ -1,5 +1,5 @@
 import {
-  Activity, Archive, ArchiveRestore, CalendarClock, CalendarDays, ChevronDown, ChevronRight, CircleDollarSign,
+  Activity, Archive, ArchiveRestore, CalendarClock, CalendarDays, ChevronRight, CircleDollarSign,
   CreditCard, HandCoins, History, Landmark, Pencil, Percent, Plus, RefreshCw, Repeat, Wallet,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -77,7 +77,7 @@ function Details({ rows }) {
 function Progress({ value, label }) {
   return <div className="plan-progress">
     <progress max="100" value={value} aria-label={label} />
-    <small>{value}% repaid</small>
+    <small>{value}% of principal repaid</small>
   </div>;
 }
 
@@ -284,8 +284,11 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
       setHistoryLoanId(recordId);
       return;
     }
+    if (section === "debts" && recordId) {
+      setSelectedDebt(recordId);
+      if (data.debts.some((item) => item.id === recordId && isSettled(item))) return;
+    }
     setActiveTab(section);
-    if (section === "debts" && recordId) setSelectedDebt(recordId);
     if (section === "schedule" && recordId) setExpanded((current) => ({ ...current, schedule: true }));
     setScrollTarget(recordId ? `${section}-${recordId}` : `plan-${section}`);
   });
@@ -677,15 +680,14 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
       {history}
     </details>;
   }
-  const listedDebts = data.debts.filter((debt) => debt.status !== "archived");
-  const archivedDebts = data.debts.filter((debt) => debt.status === "archived");
+  const listedDebts = data.debts.filter(requiresPayment);
+  const archivedDebts = data.debts.filter((debt) => debt.status === "archived" && !isSettled(debt));
   const debtStatus = (row) => {
     if (cents(row.remaining_principal) === 0n) {
       return cents(row.accrued_interest) > 0n ? "interest_due" : "paid";
     }
-    if (row.status !== "active") return row.status;
     if (row.next_due_date && row.next_due_date < today) return "overdue";
-    return cents(row.remaining_principal) < cents(row.original_principal) ? "partially_paid" : "active";
+    return cents(row.remaining_principal) < cents(row.original_principal) ? "partially_paid" : "unpaid";
   };
   const loanStatus = (loan) => isSettled(loan) ? "paid" : loan.due_on < today ? "overdue" : "active";
   const activity = visible ? buildFinanceActivity({
@@ -695,10 +697,15 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
   const historyFailed = Object.values(paymentState).some((status) => status.error);
   const accountName = (accountId) => accounts.find(({ id }) => id === accountId)?.account_name ?? "Account";
   const badge = (status) => <span className={`plan-status is-${status}`}>{humanize(status)}</span>;
-  const editDebt = (debt) => (
-    <button className="icon-button plan-debt-icon" type="button" title="Edit debt"
-      aria-label={`Edit debt for ${debt.creditor_name}`} onClick={() => debtForm(debt)}>
-      <Pencil size={16} aria-hidden="true" />
+  const debt = data.debts.find((item) => item.id === selectedDebt);
+  const outstanding = (item) => amount(cents(item.remaining_principal) + cents(item.accrued_interest), item.currency);
+  const debtRow = (item) => (
+    <button key={item.id} id={"debts-" + item.id} type="button" className="debt-summary"
+      aria-haspopup="dialog" onClick={() => setSelectedDebt(item.id)}>
+      <span className="debt-name">{item.creditor_name}</span>
+      <strong>{outstanding(item)}</strong>
+      {badge(debtStatus(item))}
+      <ChevronRight size={16} aria-hidden="true" />
     </button>
   );
 
@@ -750,66 +757,35 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
         <h3>Repayment history</h3>
         {loanHistory(historyLoan)}
       </DialogShell>}
-      <div className="plan-browser">
-      <PlanTabs active={activeTab} onSelect={setActiveTab} />
-      <div id="plan-calendar" role="tabpanel" aria-labelledby="plan-tab-calendar" hidden={activeTab !== "calendar"}>
-      {visible && <PaymentCalendar data={data} today={today} busy={busy} error={error}
-        onPay={({ kind, record, rule }) => {
-          if (kind === "loan") return markLoanPaid(record);
-          if (kind === "schedule") return occurrencePaymentForm(record, rule);
-          debtPaymentForm(record);
-        }}
-        onEdit={debtForm} onSkip={(row) => changeDisposition(row, "skipped")} />}
-      </div>
-      <section id="plan-debts" role="tabpanel" aria-labelledby="plan-tab-debts" hidden={activeTab !== "debts"} className="plan-section">
-        <SectionHeader id="plan-debts-title" icon={CreditCard} title="Debts"
-          description="Balances, interest and payment history for what you owe.">
-          <button type="button" className="plan-primary" onClick={() => debtForm()}><Plus size={15} /> Add debt</button>
-        </SectionHeader>
-        {archivedDebts.length > 0 && <details className="plan-loan-history">
-          <summary>Archived debts ({archivedDebts.length})</summary>
-          {archivedDebts.map((debt) => <div className="finance-actions" key={debt.id}>
-            <span>{debt.creditor_name}</span>
-            <button type="button" disabled={busy} onClick={() => action(() => write(
-              `/debts/${debt.id}`, { archived: false }, (saved) => update("debts", saved), "PATCH",
-            ))}><ArchiveRestore size={14} aria-hidden="true" /> Restore</button>
-          </div>)}
-        </details>}
-        {!listedDebts.length && <EmptyState icon={CreditCard}>No unarchived debts.</EmptyState>}
-        {listedDebts.length > 0 && <div className="plan-rows">{listedDebts.map((debt) => {
-          const open = selectedDebt === debt.id;
-          return <article id={`debts-${debt.id}`} className="plan-row" key={debt.id}>
-          <div className="plan-row-main">
-            <span className="plan-row-icon tone-blue"><CreditCard size={16} aria-hidden="true" /></span>
-            <div className="plan-row-text">
-              <h3>{debt.creditor_name}</h3>
-              <small>{accountName(debt.account_id)} · {Number(debt.interest_rate)}% {debt.interest_period} interest · {debt.next_due_date ? `Next due ${formatDate(debt.next_due_date)}` : "Unscheduled"}</small>
-            </div>
-            <div className="plan-row-end">
-              <strong>{formatMoney(debt.remaining_principal, debt.currency)}</strong>
-              <small>principal · {formatMoney(debt.accrued_interest, debt.currency)} interest due</small>
-            </div>
-          </div>
-          <div className="plan-row-actions">
+      {visible && debt && <DialogShell className="debt-receipt" title={debt.creditor_name}
+        onClose={() => setSelectedDebt(null)}>
+        <div className="debt-receipt-body">
+          <div className="debt-balance">
+            <span>Outstanding balance</span>
             {badge(debtStatus(debt))}
-            {editDebt(debt)}
-            <button className="icon-button plan-debt-icon" type="button" aria-expanded={open}
-              aria-controls={`debt-details-${debt.id}`}
-              title={open ? "Hide details" : "View details"}
-              aria-label={`${open ? "Hide details" : "View details"} for ${debt.creditor_name}`}
-              onClick={() => setSelectedDebt(open ? null : debt.id)}>
-              <ChevronDown size={16} aria-hidden="true" />
-            </button>
+            <strong>{outstanding(debt)}</strong>
           </div>
-          {open && <div id={`debt-details-${debt.id}`} className="plan-row-details">
           <Progress value={percentRepaid(debt.original_principal, debt.remaining_principal)}
-            label={`Repayment progress for ${debt.creditor_name}`} />
+            label={`Principal repayment progress for ${debt.creditor_name}`} />
           <Details rows={[
             ["Original principal", formatMoney(debt.original_principal, debt.currency)],
+            ["Remaining principal", formatMoney(debt.remaining_principal, debt.currency)],
             ["Interest accrued", formatMoney(debt.accrued_interest, debt.currency)],
+            ["Account", accountName(debt.account_id)],
+            ["Next due", debt.next_due_date ? formatDate(debt.next_due_date) : "Unscheduled"],
             ["Minimum payment", formatMoney(debt.minimum_payment, debt.currency)],
+            ["Payment frequency", humanize(debt.payment_frequency)],
+            ["Interest rate", Number(debt.interest_rate) + "% " + debt.interest_period],
+            ["Interest method", humanize(debt.interest_method)],
+            ["Maturity date", debt.maturity_date ? formatDate(debt.maturity_date) : "Not set"],
+            ["Recorded", formatDateTime(debt.created_at)],
           ]} />
           <div className="finance-actions">
+            {requiresPayment(debt) && <button className="plan-primary" type="button" disabled={busy}
+              onClick={() => debtPaymentForm(debt)}>Record payment</button>}
+            {debt.status !== "archived" && <button type="button" disabled={busy} onClick={() => debtForm(debt)}>
+              <Pencil size={14} aria-hidden="true" /> Edit debt
+            </button>}
             <button className="plan-ghost" type="button" disabled={busy} onClick={() => action(() => write(`/debts/${debt.id}`, {
               archived: debt.status !== "archived",
             }, (saved) => update("debts", saved), "PATCH"))}>
@@ -818,9 +794,10 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
                 : <><Archive size={14} aria-hidden="true" /> Archive</>}
             </button>
           </div>
-          <details className="plan-payment-history"><summary>Payment history</summary>
+          {error && <p role="alert" className="finance-error">{error}</p>}
+          <h3>Payment history</h3>
           {paymentState[debt.id]?.loading && <p role="status">Loading payment history…</p>}
-          {paymentState[debt.id]?.error && <p>Payment history is temporarily unavailable.</p>}
+          {paymentState[debt.id]?.error && <p>Payment history is temporarily unavailable. <button type="button" onClick={retryPaymentHistory}>Retry</button></p>}
           {data.payments.filter((payment) => payment.debt_id === debt.id).sort((a,b) => b.id - a.id).map((payment) => (
             <div className="finance-payment" key={payment.id}>
               <strong>{formatMoney(payment.total, debt.currency)} · {formatDateTime(payment.paid_on)}</strong>
@@ -853,10 +830,30 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
           ))}
           {!paymentState[debt.id]?.loading && !paymentState[debt.id]?.error
             && !data.payments.some((payment) => payment.debt_id === debt.id) && <p>No payments yet.</p>}
-          </details>
-          </div>}
-        </article>;
-        })}</div>}
+          </div>
+      </DialogShell>}
+      <div className="plan-browser">
+      <PlanTabs active={activeTab} onSelect={setActiveTab} />
+      <div id="plan-calendar" role="tabpanel" aria-labelledby="plan-tab-calendar" hidden={activeTab !== "calendar"}>
+      {visible && <PaymentCalendar data={data} today={today} busy={busy} error={error}
+        onPay={({ kind, record, rule }) => {
+          if (kind === "loan") return markLoanPaid(record);
+          if (kind === "schedule") return occurrencePaymentForm(record, rule);
+          debtPaymentForm(record);
+        }}
+        onEdit={debtForm} onSkip={(row) => changeDisposition(row, "skipped")} />}
+      </div>
+      <section id="plan-debts" role="tabpanel" aria-labelledby="plan-tab-debts" hidden={activeTab !== "debts"} className="plan-section">
+        <SectionHeader id="plan-debts-title" icon={CreditCard} title="Debts"
+          description="Balances, interest and payment history for what you owe.">
+          <button type="button" className="plan-primary" onClick={() => debtForm()}><Plus size={15} /> Add debt</button>
+        </SectionHeader>
+        {archivedDebts.length > 0 && <details className="plan-loan-history">
+          <summary>Archived debts ({archivedDebts.length})</summary>
+          <div className="plan-rows">{archivedDebts.map(debtRow)}</div>
+        </details>}
+        {!listedDebts.length && <EmptyState icon={CreditCard}>No outstanding debts.</EmptyState>}
+        {listedDebts.length > 0 && <div className="plan-rows">{listedDebts.map(debtRow)}</div>}
       </section>
       <section id="plan-loans" role="tabpanel" aria-labelledby="plan-tab-loans" hidden={activeTab !== "loans"} className="plan-section">
         <SectionHeader id="plan-loans-title" icon={HandCoins} title="Money lent"

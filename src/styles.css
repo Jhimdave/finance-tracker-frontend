@@ -1490,3 +1490,53 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 }
 .plan-tabs button:focus-visible { outline: 2px solid var(--text); outline-offset: -4px; }
 body:has(.plan-browser) { min-width: min(320px, 100%); }
+
+/* Debt list and receipt */
+.plan-workspace button.debt-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, .75fr) 7rem 16px;
+  align-items: center;
+  gap: .75rem;
+  min-height: 54px;
+  padding: .7rem .4rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+  font-size: .875rem;
+}
+.debt-summary + .debt-summary { box-shadow: inset 0 1px var(--line); }
+.plan-workspace button.debt-summary:hover { background: var(--panel-soft); }
+.debt-summary:focus-visible { outline: 2px solid var(--red); outline-offset: -2px; }
+.debt-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.debt-summary strong { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.debt-summary .plan-status { justify-self: end; }
+.debt-summary svg { color: var(--muted); }
+.plan-status:is(.is-interest_due, .is-unpaid) { background: #392f20; color: #f2c87f; }
+.debt-receipt { padding: 0; overflow-wrap: anywhere; overscroll-behavior: contain; }
+.debt-receipt .dialog-header { position: sticky; top: 0; z-index: 1; align-items: center; background: #1a1b1e; }
+.plan-workspace .debt-receipt button { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; min-height: 44px; }
+.debt-receipt .dialog-header button { flex: 0 0 44px; border: 0; background: transparent; }
+.debt-receipt-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  padding: 1rem 1.25rem calc(1.25rem + env(safe-area-inset-bottom));
+  font-size: .85rem;
+}
+.debt-balance { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .25rem; color: #bbbcc4; }
+.debt-balance strong { grid-column: 1 / -1; color: var(--text); font-size: 1.6rem; font-variant-numeric: tabular-nums; }
+.debt-receipt .plan-progress { max-width: none; }
+.debt-receipt .finance-details { font-size: .82rem; gap: .6rem; }
+.debt-receipt .finance-details dt { flex-shrink: 0; }
+.debt-receipt .finance-actions button { flex: 1 0 auto; }
+.debt-receipt .finance-payment, .debt-receipt .finance-receipts, .debt-receipt .finance-receipts form,
+.debt-receipt .finance-receipts label { grid-template-columns: minmax(0, 1fr); }
+.debt-receipt .finance-receipts input { min-width: 0; max-width: 100%; }
+.debt-receipt-body h3 { margin-top: .25rem; font-size: .95rem; }
+@media (max-width: 600px) {
+  .plan-workspace button.debt-summary { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 16px; gap: .25rem .5rem; padding-inline: 0; }
+  .debt-summary .plan-status { grid-column: 1 / 3; justify-self: start; }
+  .debt-summary svg { grid-column: 3; grid-row: 1 / 3; }
+  .debt-receipt-body { padding-inline: 1rem; }
+}
