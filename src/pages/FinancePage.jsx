@@ -12,11 +12,20 @@ import PaymentCalendar from "../components/PaymentCalendar.jsx";
 import FinanceForm from "../components/FinanceForm.jsx";
 import { formatDate, formatDateTime, formatMoney, getManilaDateKey, manilaDateTimeInput, manilaDateTimeToIso } from "../utils/finance.js";
 import { cents, decimal, upsert } from "../utils/ledgerCache.js";
-import { activityRecords, isSettled, ledgerTotals, requiresPayment, upcomingRecords } from "../utils/planMetrics.js";
+import { activityRecords, isSettled, ledgerTotals, requiresPayment, summaryRows, upcomingRecords } from "../utils/planMetrics.js";
 
 const paths = {
   debts: "/debts/", loans: "/loans-receivable/", rules: "/recurring-rules", occurrences: "/payment-occurrences",
 };
+const summaryMetrics = [
+  ["outstanding", "Outstanding debt", "Remaining principal", CreditCard, "red"],
+  ["owed", "Owed to you", "Money you lent", HandCoins, "amber"],
+  ["principal", "Principal paid", "This month", CircleDollarSign, "green"],
+  ["interest", "Interest paid", "This month", Percent, "blue"],
+  ["due", "Payments due", "Scheduled and overdue", CalendarClock, "red"],
+];
+const summaryNumber = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 const sections = [
   ["calendar", "Calendar"], ["debts", "Debts"], ["loans", "Money Lent"],
   ["upcoming", "Upcoming & Overdue"], ["rules", "Recurring Bills"],
@@ -648,15 +657,13 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
     const dateKey = getManilaDateKey(row.date);
     return dateKey >= monthStart && dateKey <= today;
   });
-  const reportCurrencies = [...new Set([
-    ...currencies, ...data.debts.map(({ currency }) => currency), ...data.loans.map(({ currency }) => currency),
-  ])].sort();
   const scheduled = data.occurrences.filter(({ status }) => !["paid", "skipped", "cancelled"].includes(status))
     .sort((a, b) => a.due_on.localeCompare(b.due_on));
   const occurrencesByDate = [...scheduled, ...data.occurrences
     .filter(({ status }) => ["paid", "skipped", "cancelled"].includes(status))
     .sort((a, b) => b.due_on.localeCompare(a.due_on))];
   const paymentsDue = upcomingRecords(data, scheduled);
+  const summary = summaryRows({ accounts, debts: data.debts, loans: data.loans, paymentsDue, monthTotals, paymentState });
   const due = paymentsDue.filter((row) => row.section !== "schedule" || row.debt_id != null);
   const openLoans = data.loans.filter(requiresPayment);
   const historyLoan = data.loans.find((loan) => loan.id === historyLoanId);
@@ -720,36 +727,25 @@ export default function FinancePage({ accounts, cacheLedgerChange, runMutation, 
 
       <section className="plan-summary" aria-labelledby="plan-summary-title">
         <h2 id="plan-summary-title">Financial summary</h2>
-        {!reportCurrencies.length && <EmptyState icon={Wallet}>Add an account or debt to start tracking your plan.</EmptyState>}
-        {reportCurrencies.map((currency) => {
-          const total = monthTotals.get(currency);
-          const debts = data.debts.filter((row) => row.currency === currency);
-          const outstanding = debts.reduce((sum, row) => sum + cents(row.remaining_principal), 0n);
-          const loans = data.loans.filter((row) => row.currency === currency);
-          const owedToYou = loans.reduce((sum, row) => sum + cents(row.remaining_principal), 0n);
-          const totalsUnavailable = debts.some(({ id }) => paymentState[id]?.error || paymentState[id]?.loading);
-          const metrics = [
-            ["Outstanding debt", outstanding, "Remaining principal", CreditCard, "red"],
-            ["Owed to you", owedToYou, "Money you lent", HandCoins, "amber"],
-            ["Principal paid", totalsUnavailable ? null : total?.principal ?? 0n, "This month", CircleDollarSign, "green"],
-            ["Interest paid", totalsUnavailable ? null : total?.interest ?? 0n, "This month", Percent, "blue"],
-            ["Payments due", paymentsDue.filter((row) => row.section !== "loans" && row.currency === currency)
-              .reduce((sum, row) => sum + row.outstanding, 0n), "Scheduled and overdue", CalendarClock, "red"],
-          ];
-          return <section key={currency} className="plan-currency" aria-label={`${currency} summary`}>
-            <h3>{currency}</h3>
-            <div className="plan-metrics">{metrics.map(([label, value, caption, Icon, tone]) => (
-              <article key={label} className={`plan-metric tone-${tone}`}>
-                <div className="plan-metric-head">
-                  <span>{label}</span>
-                  <span className="plan-metric-icon"><Icon size={17} aria-hidden="true" /></span>
-                </div>
-                <strong className="plan-metric-value">{value === null ? "—" : amount(value, currency)}</strong>
-                <small className="plan-metric-caption">{caption}</small>
-              </article>
-            ))}</div>
-          </section>;
-        })}
+        {!summary.length ? <EmptyState icon={Wallet}>Add an account or debt to start tracking your plan.</EmptyState>
+          : <div className="plan-metrics">{summaryMetrics.map(([key, label, caption, Icon, tone]) => (
+            <article key={key} className={"plan-metric tone-" + tone}>
+              <div className="plan-metric-head">
+                <span>{label}</span>
+                <span className="plan-metric-icon"><Icon size={17} aria-hidden="true" /></span>
+              </div>
+              <dl className="plan-metric-totals">
+                {summary.map((row) => (
+                  <div key={row.currency}>
+                    <dt>{row.currency}</dt>
+                    <dd>{row[key] === null ? <span aria-label="Total unavailable">&mdash;</span>
+                      : summaryNumber.format(decimal(row[key]))}</dd>
+                  </div>
+                ))}
+              </dl>
+              <small className="plan-metric-caption">{caption}</small>
+            </article>
+          ))}</div>}
       </section>
       {historyLoan && <DialogShell title={historyLoan.borrower_name}
         description={"Paid in full - " + formatMoney(historyLoan.original_principal, historyLoan.currency)}

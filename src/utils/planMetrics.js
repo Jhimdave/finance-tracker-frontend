@@ -48,6 +48,33 @@ export function ledgerTotals(rows, accounts, payments, debts = [], matches = () 
   return totals;
 }
 
+export function summaryRows({ accounts, debts, loans, paymentsDue, monthTotals, paymentState }) {
+  const rows = new Map();
+  function rowFor(currency) {
+    if (!rows.has(currency)) {
+      const month = monthTotals.get(currency);
+      rows.set(currency, { currency, outstanding: 0n, owed: 0n, due: 0n,
+        principal: month?.principal ?? 0n, interest: month?.interest ?? 0n });
+    }
+    return rows.get(currency);
+  }
+
+  for (const account of accounts) rowFor(account.currency);
+  for (const debt of debts) {
+    const row = rowFor(debt.currency);
+    row.outstanding += cents(debt.remaining_principal);
+    if (paymentState[debt.id]?.loading || paymentState[debt.id]?.error) {
+      row.principal = null;
+      row.interest = null;
+    }
+  }
+  for (const loan of loans) rowFor(loan.currency).owed += cents(loan.remaining_principal);
+  for (const payment of paymentsDue) {
+    if (payment.section !== "loans") rowFor(payment.currency).due += payment.outstanding;
+  }
+  return [...rows.values()].sort((a, b) => a.currency.localeCompare(b.currency));
+}
+
 export function budgetEnd(budget) {
   const end = new Date(budget.starts_on + "T00:00:00Z");
   if (budget.period === "weekly") end.setUTCDate(end.getUTCDate() + 7);

@@ -104,7 +104,7 @@ test("dashboard scopes income to one wallet and Manila month while retaining all
   assert.equal(result.days.get("2026-12-31").length, 1);
 });
 
-import { activityRecords, upcomingRecords } from "./planMetrics.js";
+import { activityRecords, summaryRows, upcomingRecords } from "./planMetrics.js";
 import { buildFinanceActivity } from "./financeActivity.js";
 
 test("Plan filters follow balances while retaining both repayment histories", () => {
@@ -131,4 +131,33 @@ test("Plan filters follow balances while retaining both repayment histories", ()
   assert.deepEqual(keys("Lent"), ["loan-1", "loan-payment-1"]);
   assert.deepEqual(keys("All"), [...keys("Borrowed"), ...keys("Lent")].sort());
   assert.deepEqual(keys("Paid"), keys("All"));
+});
+
+test("financial summary keeps balances, payments and missing history separate by currency", () => {
+  const plan = {
+    accounts: [{ currency: "PHP" }, { currency: "NTD" }, { currency: "PHP" }],
+    debts: [
+      { id: 1, currency: "NTD", remaining_principal: "5.01" },
+      { id: 2, currency: "PHP", remaining_principal: "8.40" },
+      { id: 3, currency: "NTD", remaining_principal: "0.09" },
+    ],
+    loans: [{ currency: "PHP", remaining_principal: "2.15" }],
+    paymentsDue: [
+      { currency: "NTD", section: "debts", outstanding: 250n },
+      { currency: "PHP", section: "loans", outstanding: 215n },
+      { currency: "PHP", section: "schedule", outstanding: 10n },
+    ],
+    monthTotals: new Map([
+      ["NTD", { principal: 44n, interest: 5n }],
+      ["PHP", { principal: 150n, interest: 20n }],
+    ]),
+    paymentState: {},
+  };
+  const totals = summaryRows(plan);
+  assert.deepEqual(totals, [
+    { currency: "NTD", outstanding: 510n, owed: 0n, due: 250n, principal: 44n, interest: 5n },
+    { currency: "PHP", outstanding: 840n, owed: 215n, due: 10n, principal: 150n, interest: 20n },
+  ]);
+  plan.paymentState[1] = { error: true };
+  assert.deepEqual(summaryRows(plan), [{ ...totals[0], principal: null, interest: null }, totals[1]]);
 });

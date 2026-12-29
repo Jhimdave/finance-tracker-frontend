@@ -1009,8 +1009,6 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .plan-workspace { gap: 1.25rem; width: 100%; }
 .plan-workspace button:not(.plan-form-dialog *), .plan-payment-history summary { min-height: 44px; }
 .plan-workspace button.plan-primary { display: inline-flex; align-items: center; gap: .35rem; background: #672b32; border-color: #a94b53; color: #fff; }
-.plan-currency { display: grid; gap: .6rem; }
-.plan-currency > h3 { color: #aaaeb7; font-size: .875rem; }
 .plan-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .65rem; }
 .plan-metric { display: grid; align-content: start; gap: .4rem; min-width: 0; padding: .85rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--panel); }
 .plan-metric > div { display: flex; align-items: center; gap: .4rem; font-size: .875rem; color: #bfc0c7; }
@@ -1153,7 +1151,6 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 
 
 .plan-summary, .plan-section { display: grid; gap: .7rem; min-width: 0; }
-.plan-summary .plan-currency { gap: .35rem; }
 .plan-summary .plan-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
 .plan-summary .plan-metric { padding: .65rem .75rem; }
 .plan-section { padding: .8rem 1rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--panel); }
@@ -1252,8 +1249,6 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 /* Summary: square-proportioned metric cards */
 .plan-summary { gap: .65rem; }
 .plan-workspace .plan-summary > h2 { font-size: .9375rem; font-weight: 700; letter-spacing: -0.01em; }
-.plan-summary .plan-currency { gap: .5rem; }
-.plan-workspace .plan-currency > h3 { color: #85878e; font-size: .7rem; font-weight: 700; letter-spacing: .08em; }
 .plan-workspace .plan-summary .plan-metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .75rem; border: 0; border-radius: 0; background: transparent; overflow: visible; }
 .plan-workspace .plan-summary .plan-metric {
   display: flex; flex-direction: column; justify-content: space-between; gap: .55rem; min-height: 150px;
@@ -1268,7 +1263,22 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .plan-metric.tone-green .plan-metric-icon { background: rgba(103, 200, 155, 0.12); color: var(--green); }
 .plan-metric.tone-blue .plan-metric-icon { background: rgba(131, 174, 247, 0.12); color: var(--blue); }
 .plan-metric.tone-amber .plan-metric-icon { background: rgba(230, 184, 106, 0.12); color: #e6b86a; }
-.plan-workspace .plan-metric strong.plan-metric-value { margin-top: auto; font-size: clamp(1.125rem, 1.7vw, 1.45rem); font-weight: 700; letter-spacing: -0.025em; color: #f1f1f2; }
+.plan-metric-totals { margin: auto 0 0; container-type: inline-size; }
+.plan-metric-totals > div {
+  display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap;
+  gap: .15rem .4rem; padding-block: .38rem;
+}
+.plan-metric-totals > div + div { border-top: 1px solid #323339; }
+.plan-metric-totals dt { color: #afb1ba; font-size: .69rem; font-weight: 600; letter-spacing: .04em; }
+.plan-metric-totals dd {
+  margin: 0 0 0 auto; font-size: clamp(.875rem, 10cqi, 1.18rem); font-weight: 700;
+  font-variant-numeric: tabular-nums; letter-spacing: -.025em; overflow-wrap: anywhere; text-align: right;
+}
+.plan-metric-icon svg { color: inherit; }
+@container (max-width: 130px) {
+  .plan-metric-totals > div { display: grid; gap: .1rem; }
+  .plan-metric-totals dd { margin: 0; text-align: left; }
+}
 .plan-workspace .plan-metric small.plan-metric-caption { display: block; color: #7a7c84; font-size: .6875rem; }
 
 /* Rows */
@@ -1539,4 +1549,11 @@ body:has(.plan-browser) { min-width: min(320px, 100%); }
   .debt-summary .plan-status { grid-column: 1 / 3; justify-self: start; }
   .debt-summary svg { grid-column: 3; grid-row: 1 / 3; }
   .debt-receipt-body { padding-inline: 1rem; }
+}
+
+@media (max-width: 420px) {
+  .plan-workspace .plan-summary .plan-metric { padding: .7rem; gap: .35rem; }
+  .plan-workspace .plan-metric-head { gap: .3rem; align-items: center; }
+  .plan-metric-icon { width: 26px; height: 26px; border-radius: 7px; }
+  .plan-metric-head > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 }
