@@ -1,9 +1,19 @@
 import { cents } from "./ledgerCache.js";
 import { isBorrowedFunds, isDebtPayment, isLentFunds } from "./finance.js";
 
+export function isSettled(record) {
+  return cents(record.remaining_principal) === 0n && cents(record.accrued_interest) === 0n;
+}
+
 export function requiresPayment(debt) {
-  return debt.status !== "archived"
-    && (cents(debt.remaining_principal) > 0n || cents(debt.accrued_interest) > 0n);
+  return debt.status !== "archived" && !isSettled(debt);
+}
+
+export function activityRecords(data, filter) {
+  if (filter === "Borrowed") return { ...data, loans: [] };
+  if (filter === "Lent") return { ...data, debts: [] };
+  if (filter === "Paid") return { ...data, debts: data.debts.filter(isSettled), loans: data.loans.filter(isSettled) };
+  return data;
 }
 
 export function ledgerTotals(rows, accounts, payments, debts = [], matches = () => true) {
@@ -43,4 +53,30 @@ export function budgetEnd(budget) {
   if (budget.period === "weekly") end.setUTCDate(end.getUTCDate() + 7);
   else end.setUTCMonth(end.getUTCMonth() + 1);
   return end.toISOString().slice(0, 10);
+}
+
+export function upcomingRecords({ debts, loans, rules }, scheduled) {
+  const payable = new Map(debts.filter(requiresPayment).map((debt) => [debt.id, debt]));
+  const linked = new Map(rules.map((rule) => [rule.id, rule.debt_id]));
+  const recurring = new Set(rules.filter((rule) => rule.enabled).map((rule) => rule.debt_id));
+  const rows = [];
+  for (const row of scheduled) {
+    const debtId = linked.get(row.rule_id) ?? row.debt_id;
+    const outstanding = cents(row.amount) - cents(row.paid_amount);
+    if (outstanding > 0n && (debtId == null || payable.has(debtId))) {
+      rows.push({ ...row, debt_id: debtId, section: "schedule", outstanding });
+    }
+  }
+  for (const debt of payable.values()) {
+    if (!debt.next_due_date || recurring.has(debt.id)) continue;
+    const balance = cents(debt.remaining_principal) + cents(debt.accrued_interest);
+    const minimum = cents(debt.minimum_payment);
+    rows.push({ ...debt, section: "debts", name: debt.creditor_name, due_on: debt.next_due_date,
+      outstanding: minimum > 0n && minimum < balance ? minimum : balance });
+  }
+  for (const loan of loans) {
+    if (!loan.due_on || !requiresPayment(loan)) continue;
+    rows.push({ ...loan, section: "loans", name: loan.borrower_name, outstanding: cents(loan.remaining_principal) });
+  }
+  return rows.sort((a, b) => a.due_on.localeCompare(b.due_on));
 }

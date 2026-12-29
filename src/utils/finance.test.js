@@ -103,3 +103,32 @@ test("dashboard scopes income to one wallet and Manila month while retaining all
   assert.equal(result.days.get("2027-01-01").length, 7);
   assert.equal(result.days.get("2026-12-31").length, 1);
 });
+
+import { activityRecords, upcomingRecords } from "./planMetrics.js";
+import { buildFinanceActivity } from "./financeActivity.js";
+
+test("Plan filters follow balances while retaining both repayment histories", () => {
+  const due_on = "2026-06-01";
+  const common = { id: 1, currency: "PHP", original_principal: "50" };
+  const debt = { ...common, remaining_principal: "0", accrued_interest: "1", next_due_date: due_on };
+  const loan = { ...common, remaining_principal: "20", due_on };
+  const data = { debts: [debt], loans: [loan], rules: [],
+    payments: [{ id: 1, debt_id: 1, principal_paid: "50", total: "50" }],
+    loanPayments: [{ id: 1, loan_id: 1, amount: "30" }] };
+  const keys = (filter) => buildFinanceActivity({ accounts: [], transactions: [],
+    planData: activityRecords(data, filter) }).map(row => row.key).sort();
+  assert.deepEqual(keys("Paid"), []);
+  assert.deepEqual(upcomingRecords(data, []).map(row => row.outstanding), [100n, 2000n]);
+  debt.accrued_interest = "0";
+  assert.deepEqual(keys("Paid"), ["debt-1", "payment-1"]);
+  data.rules.push({ id: 2, debt_id: 1, enabled: true });
+  const schedule = [{ rule_id: 2, due_on, amount: "50" }, { due_on, amount: "10", paid_amount: "10" }];
+  assert.deepEqual(upcomingRecords(data, schedule).map(row => row.section), ["loans"]);
+  loan.remaining_principal = "0";
+  loan.status = "paid";
+  assert.deepEqual(upcomingRecords(data, schedule), []);
+  assert.deepEqual(keys("Borrowed"), ["debt-1", "payment-1"]);
+  assert.deepEqual(keys("Lent"), ["loan-1", "loan-payment-1"]);
+  assert.deepEqual(keys("All"), [...keys("Borrowed"), ...keys("Lent")].sort());
+  assert.deepEqual(keys("Paid"), keys("All"));
+});

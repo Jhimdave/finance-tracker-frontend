@@ -50,6 +50,7 @@ export default function HomePage({ accounts, transactions, incomeAccount, planni
   return <>
     <div hidden={Boolean(selectedDate)}>
       <main className="page-content home-content dashboard-panel">
+        <div className="day-entry-bar"><strong>Today</strong>{actions}</div>
         <section className="stats-grid home-stats" aria-label="Financial summary">
           <StatCard icon={ArrowUpRight} label="Today's Expenses" tone="red" note={formatDate(today)}
             value={totals.length ? <span className="multi-currency-value">{totals.map(row =>
@@ -88,7 +89,7 @@ export default function HomePage({ accounts, transactions, incomeAccount, planni
           </div>
         </section>
         {planning}
-        <div className="day-entry-bar"><strong>Today</strong>{actions}</div>
+        
         <article className="panel transactions-panel">
           <div className="panel-heading"><h2>Recent transactions</h2>
             <button className="text-link" type="button" onClick={() => onNavigate("transactions")}>History →</button></div>

@@ -1455,3 +1455,38 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   .activity-calendar i { width: 7px; height: 7px; }
   .home-stats .stat-note, .home-stats .text-link { font-size: 11px; }
 }
+
+/* Finance section tabs */
+.finance-page.plan-workspace { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.plan-browser { min-width: 0; }
+.plan-browser > [role="tabpanel"][hidden] { display: none; }
+.plan-browser > .plan-section, .plan-browser .payment-calendar { border-top-left-radius: 0; }
+.plan-tabs {
+  position: relative;
+  display: flex;
+  gap: 3px;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.plan-workspace .plan-tabs button {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 clamp(.75rem, 1.15vw, 1.25rem);
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+  background: var(--panel-soft);
+  color: var(--muted);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.plan-workspace .plan-tabs button[aria-selected="true"] {
+  border-color: var(--line);
+  background: var(--panel);
+  box-shadow: inset 0 3px var(--red);
+  color: var(--text);
+}
+.plan-tabs button:focus-visible { outline: 2px solid var(--text); outline-offset: -4px; }
+body:has(.plan-browser) { min-width: min(320px, 100%); }
